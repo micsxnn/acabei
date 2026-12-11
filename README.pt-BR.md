@@ -11,7 +11,7 @@ mesma rede Wi-Fi. Um aviso discreto quando a tarefa termina; um aviso que
 interrompe quando o agente precisa de você. Sem conta, sem nuvem, sem
 mensalidade e sem ninguém no meio do caminho.
 
-[English](README.md) · [Português](README.pt-BR.md)
+[🇺🇸 English](README.md) · **🇧🇷 Português** · [🇪🇸 Español](README.es.md) · [🇨🇳 中文](README.zh-CN.md)
 
 [![Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/android.yml)
 [![Hub CI](https://github.com/micsxnn/acabei/actions/workflows/hub.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/hub.yml)
