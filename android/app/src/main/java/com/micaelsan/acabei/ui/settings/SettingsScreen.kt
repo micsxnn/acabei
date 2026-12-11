@@ -70,6 +70,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.data.ConnectionState
 import com.micaelsan.acabei.data.EventKind
@@ -376,7 +377,7 @@ fun SettingsScreen(
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        "Acabei 1.0.0",
+                        "Acabei ${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )

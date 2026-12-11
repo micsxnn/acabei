@@ -71,8 +71,8 @@ class AcabeiService : Service() {
             settings = repository.settings.value,
             connected = repository.connection.value == ConnectionState.Connected,
         )
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        val type = if (Build.VERSION.SDK_INT >= 34) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
         } else {
             0
         }

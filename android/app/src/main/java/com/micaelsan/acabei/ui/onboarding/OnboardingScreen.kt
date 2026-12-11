@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.service.AcabeiService
@@ -212,7 +213,7 @@ fun OnboardingScreen(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Acabei 1.0.0 · feito para a sua rede local",
+                text = "Acabei ${BuildConfig.VERSION_NAME} · feito para a sua rede local",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
