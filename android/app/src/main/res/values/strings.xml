@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Acabei</string>
+
+    <string name="channel_done">Tarefa concluída</string>
+    <string name="channel_done_desc">Avisos discretos de tarefas que terminaram.</string>
+    <string name="channel_attention">Preciso de atenção</string>
+    <string name="channel_attention_desc">Avisos que interrompem: o agente precisa de você.</string>
+    <string name="channel_service">Conexão com o hub</string>
+    <string name="channel_service_desc">Mantém o Acabei conectado à sua rede local.</string>
+
+    <string name="notification_done_title">Tarefa concluída</string>
+    <string name="notification_attention_title">Preciso de você</string>
+    <string name="service_title">Acabei conectado</string>
+    <string name="service_text">Recebendo avisos de %1$s</string>
+    <string name="service_disconnected">Sem conexão com o hub</string>
+    <string name="action_disconnect">Desconectar</string>
+</resources>

@@ -1,0 +1,113 @@
+package com.micaelsan.acabei.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+
+@Serializable
+enum class EventKind {
+    @SerialName("done")
+    Done,
+
+    @SerialName("attention")
+    Attention,
+}
+
+@Serializable
+data class AcabeiEvent(
+    val id: String,
+    val kind: EventKind,
+    val title: String,
+    val message: String = "",
+    val project: String = "",
+    val source: String = "",
+    val createdAt: String,
+    val readAt: String? = null,
+)
+
+@Serializable
+data class EventList(
+    val events: List<AcabeiEvent> = emptyList(),
+)
+
+@Serializable
+data class EventResponse(
+    val event: AcabeiEvent,
+)
+
+@Serializable
+data class CreateEventRequest(
+    val kind: EventKind,
+    val title: String,
+    val message: String,
+    val project: String = "",
+    val source: String = "android",
+)
+
+@Serializable
+data class WsMessage(
+    val type: String? = null,
+    val events: List<AcabeiEvent> = emptyList(),
+    val event: AcabeiEvent? = null,
+    val id: String? = null,
+    val readAt: String? = null,
+)
+
+object EventJson {
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+    fun decodeEvents(text: String?): List<AcabeiEvent> {
+        if (text.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<EventList>(text).events }.getOrDefault(emptyList())
+    }
+
+    fun encodeEvents(events: List<AcabeiEvent>): String {
+        return json.encodeToString(EventList.serializer(), EventList(events))
+    }
+
+    fun decodeWsMessage(text: String): WsMessage? {
+        return runCatching { json.decodeFromString<WsMessage>(text) }.getOrNull()
+    }
+
+    fun decodeEventList(text: String): List<AcabeiEvent> {
+        return runCatching { json.decodeFromString<EventList>(text).events }.getOrDefault(emptyList())
+    }
+
+    fun encodeCreateEvent(request: CreateEventRequest): String {
+        return json.encodeToString(CreateEventRequest.serializer(), request)
+    }
+}
+
+object EventMerge {
+    private const val HISTORY_LIMIT = 200
+
+    fun merge(current: List<AcabeiEvent>, incoming: List<AcabeiEvent>): List<AcabeiEvent> {
+        val currentById = current.associateBy { it.id }
+        val merged = incoming.map { remote ->
+            val local = currentById[remote.id]
+            if (local?.readAt != null && remote.readAt == null) {
+                remote.copy(readAt = local.readAt)
+            } else {
+                remote
+            }
+        }
+        return merged.sortedByDescending { it.createdAt }.take(HISTORY_LIMIT)
+    }
+
+    fun prepend(current: List<AcabeiEvent>, event: AcabeiEvent): List<AcabeiEvent> {
+        return (listOf(event) + current.filterNot { it.id == event.id }).take(HISTORY_LIMIT)
+    }
+
+    fun markRead(current: List<AcabeiEvent>, id: String, readAt: String): List<AcabeiEvent> {
+        return current.map { if (it.id == id) it.copy(readAt = it.readAt ?: readAt) else it }
+    }
+
+    fun markAllRead(current: List<AcabeiEvent>, readAt: String): List<AcabeiEvent> {
+        return current.map { if (it.readAt == null) it.copy(readAt = readAt) else it }
+    }
+}

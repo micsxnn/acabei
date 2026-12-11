@@ -1,0 +1,120 @@
+package com.micaelsan.acabei.data
+
+import com.micaelsan.acabei.util.AcabeiUrls
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+
+class AcabeiClient(
+    private val http: OkHttpClient = defaultClient(),
+) {
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun fetchEvents(settings: AcabeiSettings): List<AcabeiEvent> = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/events?limit=200").get().build()
+        http.newCall(request).execute().use { response ->
+            val body = response.requireBody()
+            EventJson.decodeEventList(body)
+        }
+    }
+
+    suspend fun markRead(settings: AcabeiSettings, id: String) = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/events/$id/read")
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        http.newCall(request).execute().use { response -> response.requireSuccess() }
+    }
+
+    suspend fun sendEvent(
+        settings: AcabeiSettings,
+        kind: EventKind,
+        title: String,
+        message: String,
+    ): AcabeiEvent = withContext(Dispatchers.IO) {
+        val payload = EventJson.encodeCreateEvent(
+            CreateEventRequest(
+                kind = kind,
+                title = title,
+                message = message,
+                project = "acabei",
+                source = settings.deviceName.ifBlank { "android" },
+            ),
+        )
+        val request = request(settings, "/api/events")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = response.requireBody()
+            EventJson.json.decodeFromString(EventResponse.serializer(), body).event
+        }
+    }
+
+    fun openSocket(
+        settings: AcabeiSettings,
+        onOpen: () -> Unit,
+        onMessage: (WsMessage) -> Unit,
+        onClosed: (String?) -> Unit,
+    ): WebSocket {
+        val request = Request.Builder()
+            .url(AcabeiUrls.websocketUrl(settings.serverUrl, settings.token))
+            .build()
+        return http.newWebSocket(
+            request,
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    onOpen()
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    EventJson.decodeWsMessage(text)?.let(onMessage)
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    onClosed(if (code == 1008) "auth" else null)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    onClosed(null)
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    onClosed(null)
+                }
+            },
+        )
+    }
+
+    private fun request(settings: AcabeiSettings, path: String): Request.Builder {
+        return Request.Builder()
+            .url("${settings.serverUrl.trimEnd('/')}$path")
+            .header("Authorization", "Bearer ${settings.token}")
+    }
+
+    private fun Response.requireSuccess() {
+        if (!isSuccessful) throw IOException("hub respondeu ${code}")
+    }
+
+    private fun Response.requireBody(): String {
+        requireSuccess()
+        return body?.string().orEmpty()
+    }
+
+    companion object {
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+}
