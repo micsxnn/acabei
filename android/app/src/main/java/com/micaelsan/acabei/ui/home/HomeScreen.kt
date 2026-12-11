@@ -359,7 +359,7 @@ private fun HeroCard(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            ConnectionOrb(state = connection, size = 112.dp)
+            ConnectionOrb(state = connection, orbSize = 112.dp)
         }
     }
 }
