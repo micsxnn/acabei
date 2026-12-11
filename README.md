@@ -7,6 +7,8 @@ celular Android, na mesma rede Wi‑Fi. Um aviso discreto quando a tarefa
 termina; um aviso que interrompe quando o agente precisa de você. Sem
 conta, sem nuvem, sem mensalidade.
 
+![Painel do Acabei no Linux](docs/screenshots/dashboard-desktop.png)
+
 - **Hub** (Node.js) no Linux: recebe os avisos, guarda o histórico, abre
   um painel ao vivo e dispara notificação do desktop.
 - **CLI** de uma linha: `acabei "terminei"`.
