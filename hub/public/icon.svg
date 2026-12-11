@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Acabei">
+  <defs>
+    <linearGradient id="acabei-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8A3D" />
+      <stop offset="1" stop-color="#FF4D1F" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#acabei-gradient)" />
+  <path d="M126 272 L214 356 L364 196" fill="none" stroke="#FFF7F0" stroke-width="46" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M401 86 C409 116 419 126 449 134 C419 142 409 152 401 182 C393 152 383 142 353 134 C383 126 393 116 401 86 Z" fill="#FFF7F0" />
+</svg>

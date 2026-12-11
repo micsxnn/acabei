@@ -1,0 +1,21 @@
+{
+  "name": "acabei-hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hub local do Acabei: recebe avisos de agentes e entrega no Android e no desktop.",
+  "bin": {
+    "acabei": "./bin/acabei"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  }
+}

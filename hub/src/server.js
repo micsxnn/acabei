@@ -1,0 +1,306 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { WebSocket, WebSocketServer } from 'ws';
+import QRCode from 'qrcode';
+import { ValidationError } from './store.js';
+
+const MAX_BODY = 64 * 1024;
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+function sameToken(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+function json(res, status, body) {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(data),
+    'cache-control': 'no-store',
+  });
+  res.end(data);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > MAX_BODY) {
+      const error = new Error('payload grande demais');
+      error.status = 413;
+      reject(error);
+      return;
+    }
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    req.on('data', (chunk) => {
+      if (done) return;
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        done = true;
+        const error = new Error('payload grande demais');
+        error.status = 413;
+        reject(error);
+        req.pause();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!done) resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', reject);
+  });
+}
+
+export function createHub({ config, store, notify = async () => {}, publicDir }) {
+  if (!publicDir) throw new Error('publicDir é obrigatório');
+  const clients = new Set();
+  const version = config.version || '1.0.0';
+
+  const pairUri = () => {
+    const base = (config.publicUrl || `http://${config.host || '127.0.0.1'}:${config.port}`).replace(/\/$/, '');
+    const host = base.replace(/^https?:\/\//, '').split(':')[0];
+    const port = config.publicPort || config.port;
+    return `acabei://pair?host=${encodeURIComponent(host)}&port=${port}&token=${encodeURIComponent(config.token)}`;
+  };
+
+  let qrCache = null;
+  const pairQr = async () => {
+    if (!qrCache) {
+      qrCache = await QRCode.toString(pairUri(), {
+        type: 'svg',
+        margin: 1,
+        width: 240,
+        color: { dark: '#211A16', light: '#FFF7F0' },
+      });
+    }
+    return qrCache;
+  };
+
+  const broadcast = (message) => {
+    const data = JSON.stringify(message);
+    for (const client of clients) {
+      if (client.readyState === WebSocket.OPEN) client.send(data);
+    }
+  };
+
+  const authorized = (req) => {
+    const header = req.headers.authorization || '';
+    return sameToken(header.replace(/^Bearer\s+/i, ''), config.token);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'acabei.local'}`);
+    const path = url.pathname;
+
+    try {
+      if (path === '/api/health') {
+        json(res, 200, { ok: true, name: 'acabei', version, events: store.count(), unread: store.unread() });
+        return;
+      }
+
+      if (path.startsWith('/api/')) {
+        if (!authorized(req)) {
+          json(res, 401, { error: 'token inválido' });
+          return;
+        }
+      }
+
+      if (path === '/api/state' && req.method === 'GET') {
+        json(res, 200, {
+          events: store.list(100),
+          unread: store.unread(),
+          clients: clients.size,
+          pair: { uri: pairUri(), qrSvg: await pairQr() },
+          server: { version, port: config.port },
+        });
+        return;
+      }
+
+      if (path === '/api/events' && req.method === 'GET') {
+        const limit = Number(url.searchParams.get('limit') || 100);
+        json(res, 200, { events: store.list(limit), unread: store.unread() });
+        return;
+      }
+
+      if (path === '/api/events' && req.method === 'POST') {
+        let payload;
+        try {
+          payload = JSON.parse(await readBody(req));
+        } catch (error) {
+          if (error.status === 413) {
+            json(res, 413, { error: error.message });
+            return;
+          }
+          json(res, 400, { error: 'JSON inválido' });
+          return;
+        }
+        let event;
+        try {
+          event = store.add(payload);
+        } catch (error) {
+          if (error instanceof ValidationError) {
+            json(res, 422, { error: error.message });
+            return;
+          }
+          throw error;
+        }
+        broadcast({ type: 'event', event });
+        Promise.resolve(notify(event)).catch((error) => {
+          console.error('[acabei] notificação do desktop falhou:', error.message);
+        });
+        json(res, 201, { event });
+        return;
+      }
+
+      const readMatch = path.match(/^\/api\/events\/([^/]+)\/read$/);
+      if (readMatch && req.method === 'POST') {
+        const event = store.markRead(decodeURIComponent(readMatch[1]));
+        if (!event) {
+          json(res, 404, { error: 'evento não encontrado' });
+          return;
+        }
+        broadcast({ type: 'read', id: event.id, readAt: event.readAt });
+        json(res, 200, { event });
+        return;
+      }
+
+      if (path === '/api/events/read-all' && req.method === 'POST') {
+        const changed = store.markAllRead();
+        broadcast({ type: 'read-all', changed });
+        json(res, 200, { changed });
+        return;
+      }
+
+      if (path === '/api/events' && req.method === 'DELETE') {
+        const changed = store.clear();
+        broadcast({ type: 'clear' });
+        json(res, 200, { changed });
+        return;
+      }
+
+      if (path === '/api/pair' && req.method === 'GET') {
+        json(res, 200, { uri: pairUri(), qrSvg: await pairQr(), host: pairUri() });
+        return;
+      }
+
+      if (path.startsWith('/api/')) {
+        json(res, 404, { error: 'rota não encontrada' });
+        return;
+      }
+
+      await serveStatic(req, res, path);
+    } catch (error) {
+      console.error('[acabei] erro:', error);
+      if (!res.headersSent) json(res, 500, { error: 'erro interno' });
+      else res.end();
+    }
+  });
+
+  async function serveStatic(req, res, path) {
+    let file;
+    if (path === '/') file = 'index.html';
+    else if (path === '/styles.css') file = 'styles.css';
+    else if (path === '/app.js') file = 'app.js';
+    else if (path === '/icon.svg') file = 'icon.svg';
+    else {
+      const font = path.match(/^\/fonts\/([a-z0-9-]+\.woff2)$/);
+      if (font) file = join('fonts', font[1]);
+    }
+    if (!file) {
+      res.writeHead(404);
+      res.end('não encontrado');
+      return;
+    }
+    const safe = normalize(join(publicDir, file));
+    if (!safe.startsWith(normalize(publicDir))) {
+      res.writeHead(404);
+      res.end('não encontrado');
+      return;
+    }
+    let data;
+    try {
+      data = await readFile(safe);
+    } catch {
+      res.writeHead(404);
+      res.end('não encontrado');
+      return;
+    }
+    const immutable = file.startsWith('fonts/');
+    res.writeHead(200, {
+      'content-type': MIME[extname(file)] || 'application/octet-stream',
+      'content-length': data.length,
+      'cache-control': immutable ? 'public, max-age=86400' : 'no-store',
+    });
+    res.end(data);
+  }
+
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url || '/', 'http://acabei.local');
+    if (url.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+    const ok = sameToken(url.searchParams.get('token') || '', config.token);
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (!ok) {
+        ws.close(1008, 'token inválido');
+        return;
+      }
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws) => {
+    clients.add(ws);
+    ws.send(JSON.stringify({ type: 'snapshot', events: store.list(100), unread: store.unread() }));
+    ws.on('message', (raw) => {
+      let message;
+      try {
+        message = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (message?.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', at: Date.now() }));
+      }
+      if (message?.type === 'markRead' && typeof message.id === 'string') {
+        const event = store.markRead(message.id);
+        if (event) broadcast({ type: 'read', id: event.id, readAt: event.readAt });
+      }
+    });
+    ws.on('close', () => {
+      clients.delete(ws);
+    });
+    ws.on('error', () => {
+      clients.delete(ws);
+    });
+  });
+
+  const close = () =>
+    new Promise((resolve) => {
+      for (const client of clients) client.terminate();
+      clients.clear();
+      wss.close(() => {
+        server.close(() => resolve());
+      });
+    });
+
+  return { server, close, broadcast, clients, pairUri };
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#FFF7F0" />
+    <meta name="description" content="Acabei: o aviso do seu agente chega no celular e no desktop." />
+    <title>Acabei</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="top">
+        <a class="brand" href="/" aria-label="Acabei, início">
+          <svg viewBox="0 0 512 512" aria-hidden="true">
+            <rect width="512" height="512" rx="116" fill="url(#g)" />
+            <path d="M126 272 L214 356 L364 196" fill="none" stroke="#FFF7F0" stroke-width="46" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M401 86 C409 116 419 126 449 134 C419 142 409 152 401 182 C393 152 383 142 353 134 C383 126 393 116 401 86 Z" fill="#FFF7F0" />
+            <defs>
+              <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#FF8A3D" />
+                <stop offset="1" stop-color="#FF4D1F" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <span>Acabei</span>
+        </a>
+        <div class="top-actions">
+          <span class="status" id="status" data-state="connecting">
+            <i aria-hidden="true"></i>
+            <span id="status-text">conectando</span>
+          </span>
+          <button class="icon-btn" id="theme" type="button" aria-label="Alternar tema" title="Alternar tema">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow"><span></span> sinal de vida</p>
+            <h1>O agente acabou.<br /><span class="mark">Você já sabe.</span></h1>
+            <p class="lede">
+              Avisos de tarefa concluída e pedidos de atenção saem do seu agente
+              e chegam aqui e no celular, na mesma rede. Sem nuvem, sem conta.
+            </p>
+            <div class="hero-actions">
+              <button class="btn primary" id="send-done" type="button">
+                <span>Enviar um aviso</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14 0M13 6l6 6-6 6" /></svg>
+              </button>
+              <button class="btn ghost" id="send-attention" type="button">Pedir atenção</button>
+            </div>
+          </div>
+
+          <div class="orb-wrap" aria-hidden="true">
+            <div class="orb">
+              <span class="ring r1"></span>
+              <span class="ring r2"></span>
+              <span class="ring r3"></span>
+              <div class="orb-core">
+                <svg viewBox="0 0 512 512">
+                  <path d="M126 272 L214 356 L364 196" fill="none" stroke="currentColor" stroke-width="46" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M401 86 C409 116 419 126 449 134 C419 142 409 152 401 182 C393 152 383 142 353 134 C383 126 393 116 401 86 Z" fill="currentColor" />
+                </svg>
+              </div>
+            </div>
+            <div class="orb-caption">
+              <strong id="unread-count">0</strong>
+              <span>avisos não lidos</span>
+            </div>
+          </div>
+        </section>
+
+        <div class="grid">
+          <section class="card feed" aria-labelledby="feed-title">
+            <header class="feed-head">
+              <div>
+                <h2 id="feed-title">Mural</h2>
+                <p id="feed-sub">o que o agente andou fazendo</p>
+              </div>
+              <div class="feed-tools">
+                <div class="chips" role="group" aria-label="Filtrar avisos">
+                  <button class="chip is-active" data-filter="all" type="button">Tudo</button>
+                  <button class="chip" data-filter="done" type="button">Concluído</button>
+                  <button class="chip" data-filter="attention" type="button">Atenção</button>
+                </div>
+                <button class="text-btn" id="read-all" type="button">marcar todos lidos</button>
+              </div>
+            </header>
+            <div id="events" class="events" aria-live="polite">
+              <div class="skeleton"><span></span><span></span><span></span></div>
+            </div>
+          </section>
+
+          <aside class="side">
+            <section class="card pair" aria-labelledby="pair-title">
+              <div class="pair-head">
+                <h2 id="pair-title">Parear o celular</h2>
+                <span class="badge">1 min</span>
+              </div>
+              <div class="qr" id="qr">
+                <div class="qr-placeholder">carregando…</div>
+              </div>
+              <p class="pair-copy">
+                Abra a câmera do Android e aponte para o código. O app Acabei
+                abre já configurado.
+              </p>
+              <div class="pair-actions">
+                <button class="btn small ghost" id="copy-pair" type="button">copiar link</button>
+                <button class="btn small ghost" id="copy-token" type="button">copiar token</button>
+              </div>
+            </section>
+
+            <section class="card meta" aria-labelledby="meta-title">
+              <h2 id="meta-title">Este hub</h2>
+              <dl>
+                <div><dt>endereço</dt><dd id="meta-url">—</dd></div>
+                <div><dt>token</dt><dd id="meta-token">—</dd></div>
+                <div><dt>versão</dt><dd id="meta-version">—</dd></div>
+                <div><dt>celulares</dt><dd id="meta-clients">0 conectados</dd></div>
+              </dl>
+              <p class="fine">Na sua rede local. O token é a chave — não compartilhe.</p>
+            </section>
+          </aside>
+        </div>
+      </main>
+
+      <footer>
+        <span>Acabei · feito para a sua rede local</span>
+        <span class="foot-mark">concluído <i></i> atenção</span>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="token-dialog" class="dialog">
+      <form method="dialog" id="token-form">
+        <p class="eyebrow"><span></span> acesso local</p>
+        <h2>Cole o token do hub</h2>
+        <p>Ele está no terminal onde o hub iniciou, ou no arquivo <code>~/.config/acabei/hub.json</code>.</p>
+        <label for="token-input">Token</label>
+        <input id="token-input" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="cole aqui" required />
+        <p class="dialog-error" id="token-error" hidden>Esse token não abriu o hub. Confira e tente de novo.</p>
+        <div class="dialog-actions">
+          <button class="btn primary" type="submit">Entrar</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
