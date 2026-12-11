@@ -65,6 +65,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micaelsan.acabei.data.AcabeiEvent
 import com.micaelsan.acabei.data.AcabeiRepository
@@ -114,6 +116,9 @@ fun HomeScreen(
         if (!granted) {
             scope.launch { snackbar.showSnackbar("Sem essa permissão o aviso não aparece na tela.") }
         }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notificationsGranted = hasNotificationPermission(context)
     }
 
     val unread = events.count { it.readAt == null }
@@ -354,7 +359,7 @@ private fun HeroCard(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            ConnectionOrb(state = connection)
+            ConnectionOrb(state = connection, size = 112.dp)
         }
     }
 }

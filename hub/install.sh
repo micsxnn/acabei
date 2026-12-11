@@ -33,7 +33,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$HUB
-ExecStart=$NODE $HUB/src/main.js
+ExecStart="$NODE" "$HUB/src/main.js"
 Restart=on-failure
 RestartSec=3
 Environment=DISPLAY=${DISPLAY:-:0}

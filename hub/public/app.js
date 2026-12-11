@@ -324,6 +324,9 @@ function connect() {
       const now = new Date().toISOString();
       for (const event of state.events) event.readAt ||= now;
       renderEvents();
+    } else if (data.type === 'presence') {
+      state.clients = data.clients;
+      renderMeta();
     } else if (data.type === 'clear') {
       state.events = [];
       renderEvents();

@@ -270,6 +270,7 @@ export function createHub({ config, store, notify = async () => {}, publicDir })
   wss.on('connection', (ws) => {
     clients.add(ws);
     ws.send(JSON.stringify({ type: 'snapshot', events: store.list(100), unread: store.unread() }));
+    broadcast({ type: 'presence', clients: clients.size });
     ws.on('message', (raw) => {
       let message;
       try {
@@ -286,10 +287,10 @@ export function createHub({ config, store, notify = async () => {}, publicDir })
       }
     });
     ws.on('close', () => {
-      clients.delete(ws);
+      if (clients.delete(ws)) broadcast({ type: 'presence', clients: clients.size });
     });
     ws.on('error', () => {
-      clients.delete(ws);
+      if (clients.delete(ws)) broadcast({ type: 'presence', clients: clients.size });
     });
   });
 

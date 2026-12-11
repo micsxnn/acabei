@@ -78,8 +78,8 @@ fun AcabeiRoot(
             deepLinks.collect { link ->
                 when (link) {
                     is AcabeiDeepLink.Event -> {
-                        if (navController.currentDestination?.route?.startsWith("event") != true) {
-                            navController.navigate(Routes.event(link.id))
+                        navController.navigate(Routes.event(link.id)) {
+                            launchSingleTop = true
                         }
                     }
                     is AcabeiDeepLink.Paired -> {

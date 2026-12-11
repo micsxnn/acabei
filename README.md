@@ -126,6 +126,8 @@ Android SDK 35) ou simplesmente faça push; o workflow faz o resto.
 
 - O Android pode matar o serviço em economia extrema de bateria; o app
   orienta a liberar a otimização.
+- Depois de reiniciar o celular, abra o Acabei uma vez para religar o
+  serviço em primeiro plano.
 - O hub reinicia em `localhost` se não houver interface de rede; o app
   precisa do IP da LAN.
 - Sem TLS embutido (veja Segurança).

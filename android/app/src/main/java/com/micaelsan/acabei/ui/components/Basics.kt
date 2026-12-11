@@ -105,6 +105,7 @@ fun StatusPill(state: ConnectionState) {
 fun ConnectionOrb(
     state: ConnectionState,
     modifier: Modifier = Modifier,
+    size: Dp = 126.dp,
 ) {
     val colors = MaterialTheme.colorScheme
     val transition = rememberInfiniteTransition(label = "orb")
@@ -124,7 +125,7 @@ fun ConnectionOrb(
         else -> colors.onSurfaceVariant
     }
 
-    Box(modifier = modifier.size(126.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val radius = size.minDimension / 2f
             repeat(3) { index ->

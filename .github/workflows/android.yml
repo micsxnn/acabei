@@ -3,14 +3,16 @@ name: Android CI
 on:
   push:
     branches: [main]
-    paths:
-      - "android/**"
-      - ".github/workflows/android.yml"
+    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: read
 
 jobs:
   build:
