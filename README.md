@@ -11,7 +11,7 @@ phone, on the same Wi-Fi network. A quiet heads-up when a task finishes; an
 interrupting alert when the agent needs you. No account, no cloud, no
 subscription, nobody in the middle.
 
-[English](README.md) · [Português](README.pt-BR.md)
+**🇺🇸 English** · [🇧🇷 Português](README.pt-BR.md) · [🇪🇸 Español](README.es.md) · [🇨🇳 中文](README.zh-CN.md)
 
 [![Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/android.yml)
 [![Hub CI](https://github.com/micsxnn/acabei/actions/workflows/hub.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/hub.yml)
