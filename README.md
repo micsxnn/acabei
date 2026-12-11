@@ -1,36 +1,56 @@
+<div align="center">
+
+<img src="hub/public/icon.svg" alt="Acabei logo" width="96" height="96">
+
 # Acabei
 
-**O agente terminou. Você já sabe.**
+**Your agent finished. You already know.**
 
-O Acabei é um canal de avisos entre o seu agente no Linux e o seu
-celular Android, na mesma rede Wi‑Fi. Um aviso discreto quando a tarefa
-termina; um aviso que interrompe quando o agente precisa de você. Sem
-conta, sem nuvem, sem mensalidade.
+A local notification channel between your agent on Linux and your Android
+phone, on the same Wi-Fi network. A quiet heads-up when a task finishes; an
+interrupting alert when the agent needs you. No account, no cloud, no
+subscription.
 
-![Painel do Acabei no Linux](docs/screenshots/dashboard-desktop.png)
+[English](README.md) · [Português](README.pt-BR.md)
 
-- **Hub** (Node.js) no Linux: recebe os avisos, guarda o histórico, abre
-  um painel ao vivo e dispara notificação do desktop.
-- **CLI** de uma linha: `acabei "terminei"`.
-- **App Android** nativo em Kotlin/Compose: serviço em primeiro plano,
-  WebSocket, histórico, tema claro/escuro, Material 3 / Android 15.
+[![Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/android.yml)
+[![Hub CI](https://github.com/micsxnn/acabei/actions/workflows/hub.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/hub.yml)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
+![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)
 
-## Como funciona
+<img src="docs/screenshots/dashboard-desktop.png" alt="Acabei dashboard on Linux" width="820">
+
+</div>
+
+## Overview
+
+Acabei has three pieces, and only one of them is central:
+
+- **Hub** (Node.js) on Linux — receives notifications, keeps the history,
+  serves a live web dashboard, and fires desktop notifications.
+- **CLI** — one line from any agent or script: `acabei "done"`.
+- **Android app** — native Kotlin/Jetpack Compose, foreground service,
+  WebSocket, history, light/dark theme, Material 3 / Android 15.
+
+Your phone and your Linux machine only need to be on the same network.
+There is no relay and no external service in between.
+
+## How it works
 
 ```
-agente / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► App Android
-                          │
-                          ├── painel web ao vivo
-                          ├── notify-send no desktop
-                          └── histórico em ~/.config/acabei/
+agent / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► Android app
+                         │
+                         ├── live web dashboard
+                         ├── notify-send on the desktop
+                         └── history in ~/.config/acabei/
 ```
 
-O hub é a única peça central. O celular e o Linux precisam estar na mesma
-rede; não há relay nem serviço externo.
+## Getting started
 
-## Começar
+### 1. Hub on Linux
 
-### 1. Hub no Linux
+Requires Node.js 20 or newer.
 
 ```bash
 cd hub
@@ -38,12 +58,12 @@ npm install
 npm start
 ```
 
-Na primeira execução ele cria `~/.config/acabei/hub.json` com um token
-aleatório, grava `~/.config/acabei/client.json` para o CLI e imprime a URL
-do painel (com o token no fragmento). O painel fica em
-`http://<ip-da-lan>:4747`.
+On first run, the hub creates `~/.config/acabei/hub.json` with a random
+token, writes `~/.config/acabei/client.json` for the CLI, and prints the
+dashboard URL (with the token in the fragment). The dashboard is served at
+`http://<lan-ip>:4747`.
 
-Para deixar rodando como serviço de usuário e instalar o CLI no PATH:
+To run it as a user service and install the CLI on your `PATH`:
 
 ```bash
 ./hub/install.sh
@@ -52,89 +72,98 @@ Para deixar rodando como serviço de usuário e instalar o CLI no PATH:
 ### 2. CLI
 
 ```bash
-acabei "terminei a tarefa"
-acabei --attention "preciso de uma decisão"
-acabei --title "Build" --project acabei --source opencode "tudo verde"
-acabei test          # aviso de teste
-acabei status        # saúde do hub
-acabei pair          # link acabei:// de pareamento
-acabei dashboard     # abre o painel no navegador
-acabei read-all      # marca tudo como lido
+acabei "task finished"
+acabei --attention "I need a decision"
+acabei --title "Build" --project acabei --source opencode "all green"
+acabei test          # test notification
+acabei status        # hub health
+acabei pair          # acabei:// pairing link
+acabei dashboard     # open the dashboard in the browser
+acabei read-all      # mark everything as read
 ```
 
-Sem instalação: `node hub/bin/acabei "terminei"`.
+Without installing: `node hub/bin/acabei "done"`.
 
-### 3. App Android
+### 3. Android app
 
-O APK é compilado **somente no GitHub Actions** (nada de Gradle/SDK na
-máquina de desenvolvimento):
+The APK is built **only in GitHub Actions** — no Gradle or Android SDK on
+the development machine:
 
-1. Abra [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml)
-   → último run → **Artifacts** e baixe `acabei-debug-apk`. Releases
-   ficam em [github.com/micsxnn/acabei/releases](https://github.com/micsxnn/acabei/releases).
-2. Instale o APK no celular (permita instalar de fonte desconhecida).
-3. No painel do hub, abra **Parear o celular** e aponte a câmera do
-   Android para o QR. O link `acabei://pair?...` abre o app já configurado.
-   Também dá para digitar endereço e token em **Ajustes / primeiro uso**.
-4. Conceda notificações e, se quiser, libere o app da otimização de
-   bateria. O app mantém uma notificação permanente de conexão.
+1. Open [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
+   pick the latest run, and download `acabei-debug-apk` from **Artifacts**.
+   Tagged releases live at
+   [github.com/micsxnn/acabei/releases](https://github.com/micsxnn/acabei/releases).
+2. Install the APK on your phone (allow installs from unknown sources).
+3. In the hub dashboard, open **Pair your phone** and point the Android
+   camera at the QR code. The `acabei://pair?...` link opens the app
+   already configured. You can also type the address and token manually
+   under **Settings / first use**.
+4. Grant notification permission and, if you like, exempt the app from
+   battery optimization. The app keeps a permanent connection
+   notification.
 
-Tags que começam com `v` publicam o APK como release no GitHub.
+Tags starting with `v` publish the APK as a GitHub release.
 
-## Uso pelo agente
+<div align="center">
+<img src="docs/screenshots/dashboard-mobile.png" alt="Acabei dashboard on mobile" width="320">
+</div>
 
-Peça ao agente para chamar o CLI ao terminar. Exemplos de instrução:
+## Using it from an agent
+
+Ask your agent to call the CLI when it finishes. Example instructions:
 
 ```text
-Ao concluir uma tarefa longa, rode:
-  acabei --project meu-projeto --source opencode "terminei: <resumo>"
+When you complete a long task, run:
+  acabei --project my-project --source opencode "done: <summary>"
 
-Se precisar de uma decisão minha, rode:
-  acabei --attention --title "Preciso de você" "<a pergunta>"
+If you need a decision from me, run:
+  acabei --attention --title "I need you" "<the question>"
 ```
 
-`AGENTS.md` neste repositório já traz essa instrução para agentes que
-trabalham aqui.
+The `AGENTS.md` in this repository already carries that instruction for
+agents working here.
 
-## Segurança
+## Security
 
-- Token aleatório de 32 bytes; arquivos de configuração com permissão 600.
-- O hub escuta na LAN e exige `Authorization: Bearer` em toda rota de
-  dados; o WebSocket valida o token antes de enviar qualquer coisa.
-- **Não há TLS no MVP.** Para sair da LAN com segurança, coloque o hub
-  atrás de Tailscale/WireGuard ou de um proxy HTTPS; o app aceita `https://`
-  e usa `wss://` automaticamente.
-- O painel guarda o token no `localStorage` da origem local. Não abra o
-  painel em redes públicas.
+- Random 32-byte token; configuration files with `600` permissions.
+- The hub listens on the LAN and requires `Authorization: Bearer` on every
+  data route; the WebSocket validates the token before sending anything.
+- **There is no TLS in the MVP.** To leave the LAN safely, put the hub
+  behind Tailscale/WireGuard or an HTTPS proxy; the app accepts `https://`
+  and uses `wss://` automatically.
+- The dashboard stores the token in the local origin's `localStorage`. Do
+  not open the dashboard on public networks.
 
-## Estrutura
+## Repository structure
 
 ```
-hub/       servidor Node, CLI, painel, testes (node:test)
-android/   projeto Kotlin/Compose (build só em CI)
-docs/      spec e plano
-.github/   workflows de CI (Android e hub)
+hub/       Node server, CLI, dashboard, tests (node:test)
+android/   Kotlin/Compose project (CI-only builds)
+docs/      spec, plans, and screenshots
+.github/   CI workflows (Android and hub)
 ```
 
-## Desenvolvimento
+## Development
 
 ```bash
-cd hub && npm test        # testes do hub/CLI
+cd hub && npm test        # hub/CLI tests
 ```
 
 Android: `gradle :app:testDebugUnitTest :app:assembleDebug` (JDK 21 +
-Android SDK 35) ou simplesmente faça push; o workflow faz o resto.
+Android SDK 35), or simply push — the workflow does the rest.
 
-## Limitações conhecidas
+## Known limitations
 
-- O Android pode matar o serviço em economia extrema de bateria; o app
-  orienta a liberar a otimização.
-- Depois de reiniciar o celular, abra o Acabei uma vez para religar o
-  serviço em primeiro plano.
-- O hub reinicia em `localhost` se não houver interface de rede; o app
-  precisa do IP da LAN.
-- Sem TLS embutido (veja Segurança).
-- O histórico é local: 500 avisos no hub, 200 no celular.
+- Android may kill the service under extreme battery saving; the app
+  guides you through exempting it.
+- After rebooting your phone, open Acabei once to restart the foreground
+  service.
+- The hub falls back to `localhost` when there is no network interface;
+  the app needs the LAN IP.
+- No built-in TLS (see [Security](#security)).
+- History is local: 500 notifications on the hub, 200 on the phone.
 
-Feito para a rede local, com a cara do Android 15 e sem depender de
-ninguém no meio do caminho.
+---
+
+Built for the local network, with an Android 15 look, and nobody in the
+middle of the way.
