@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="hub/public/icon.svg" alt="Acabei logo" width="96" height="96">
+<img src="docs/icon.png" alt="Acabei app icon" width="140" height="140">
 
 # Acabei
 
@@ -9,32 +9,58 @@
 A local notification channel between your agent on Linux and your Android
 phone, on the same Wi-Fi network. A quiet heads-up when a task finishes; an
 interrupting alert when the agent needs you. No account, no cloud, no
-subscription.
+subscription, nobody in the middle.
 
 [English](README.md) · [Português](README.pt-BR.md)
 
 [![Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/android.yml)
 [![Hub CI](https://github.com/micsxnn/acabei/actions/workflows/hub.yml/badge.svg)](https://github.com/micsxnn/acabei/actions/workflows/hub.yml)
+[![Latest release](https://img.shields.io/github/v/release/micsxnn/acabei?label=release&color=FF5A1F)](https://github.com/micsxnn/acabei/releases)
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)
 
 <img src="docs/screenshots/dashboard-desktop.png" alt="Acabei dashboard on Linux" width="820">
 
 </div>
 
-## Overview
+## Contents
+
+- [Why Acabei](#why-acabei)
+- [How it works](#how-it-works)
+- [Getting started](#getting-started)
+- [CLI reference](#cli-reference)
+- [Using it from an agent](#using-it-from-an-agent)
+- [Security](#security)
+- [Repository structure](#repository-structure)
+- [Development](#development)
+- [Known limitations](#known-limitations)
+- [FAQ](#faq)
+
+## Why Acabei
+
+Long-running agents finish while you are away from the keyboard — or stop
+halfway through to ask a question nobody sees. Acabei closes that gap with
+a channel that never leaves your own network:
+
+| | |
+| --- | --- |
+| **Two kinds of notice** | A quiet heads-up when a task finishes, and an interrupting `--attention` alert when the agent needs a decision from you. |
+| **Fully local** | Hub, dashboard, and history live on your Linux machine; the phone connects over the LAN. No relay, no account, no external service. |
+| **One-line CLI** | Any agent or script can notify you with a single command: `acabei "done"`. |
+| **Native Android app** | Kotlin and Jetpack Compose, Material 3, light/dark theme, history on the phone, and a foreground service that keeps the connection alive. |
+| **Live dashboard** | A web panel served by the hub, plus desktop notifications through `notify-send`. |
+| **QR pairing** | Point the phone camera at the dashboard QR code and the app opens already configured. |
 
 Acabei has three pieces, and only one of them is central:
 
 - **Hub** (Node.js) on Linux — receives notifications, keeps the history,
-  serves a live web dashboard, and fires desktop notifications.
-- **CLI** — one line from any agent or script: `acabei "done"`.
-- **Android app** — native Kotlin/Jetpack Compose, foreground service,
-  WebSocket, history, light/dark theme, Material 3 / Android 15.
+  serves the live web dashboard, and fires desktop notifications.
+- **CLI** — one line from any agent or script.
+- **Android app** — receives everything over WebSocket and keeps its own
+  history.
 
 Your phone and your Linux machine only need to be on the same network.
-There is no relay and no external service in between.
 
 ## How it works
 
@@ -46,14 +72,24 @@ agent / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► Android
                          └── history in ~/.config/acabei/
 ```
 
+The agent talks to the hub over HTTP on your LAN. The hub stores the
+notification, pushes it to the phone over an authenticated WebSocket,
+shows it in the dashboard, and raises a desktop notification. Nothing is
+sent to the internet.
+
 ## Getting started
 
-### 1. Hub on Linux
+### Requirements
 
-Requires Node.js 20 or newer.
+- Linux machine with **Node.js 20 or newer** (for the hub and CLI)
+- Android phone with **Android 8.0 (API 26) or newer**
+- Both devices on the **same Wi-Fi network**
+
+### 1. Run the hub on Linux
 
 ```bash
-cd hub
+git clone https://github.com/micsxnn/acabei.git
+cd acabei/hub
 npm install
 npm start
 ```
@@ -63,36 +99,22 @@ token, writes `~/.config/acabei/client.json` for the CLI, and prints the
 dashboard URL (with the token in the fragment). The dashboard is served at
 `http://<lan-ip>:4747`.
 
-To run it as a user service and install the CLI on your `PATH`:
+To keep the hub running as a user service and install the CLI on your
+`PATH`:
 
 ```bash
 ./hub/install.sh
 ```
 
-### 2. CLI
+### 2. Install the Android app
 
-```bash
-acabei "task finished"
-acabei --attention "I need a decision"
-acabei --title "Build" --project acabei --source opencode "all green"
-acabei test          # test notification
-acabei status        # hub health
-acabei pair          # acabei:// pairing link
-acabei dashboard     # open the dashboard in the browser
-acabei read-all      # mark everything as read
-```
+The APK is built **only in GitHub Actions** — no Gradle or Android SDK is
+needed on the development machine:
 
-Without installing: `node hub/bin/acabei "done"`.
-
-### 3. Android app
-
-The APK is built **only in GitHub Actions** — no Gradle or Android SDK on
-the development machine:
-
-1. Open [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
+1. Download the APK from the
+   [latest release](https://github.com/micsxnn/acabei/releases), or open
+   [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
    pick the latest run, and download `acabei-debug-apk` from **Artifacts**.
-   Tagged releases live at
-   [github.com/micsxnn/acabei/releases](https://github.com/micsxnn/acabei/releases).
 2. Install the APK on your phone (allow installs from unknown sources).
 3. In the hub dashboard, open **Pair your phone** and point the Android
    camera at the QR code. The `acabei://pair?...` link opens the app
@@ -100,13 +122,41 @@ the development machine:
    under **Settings / first use**.
 4. Grant notification permission and, if you like, exempt the app from
    battery optimization. The app keeps a permanent connection
-   notification.
-
-Tags starting with `v` publish the APK as a GitHub release.
+   notification while it is linked to the hub.
 
 <div align="center">
 <img src="docs/screenshots/dashboard-mobile.png" alt="Acabei dashboard on mobile" width="320">
 </div>
+
+### 3. Send your first notification
+
+```bash
+acabei "task finished"
+acabei --attention "I need a decision"
+```
+
+Without installing the CLI, run it straight from the repository:
+`node hub/bin/acabei "done"`.
+
+## CLI reference
+
+```bash
+acabei "task finished"                                   # quiet notice
+acabei --attention "I need a decision"                   # interrupting alert
+acabei --title "Build" --project acabei --source opencode "all green"
+acabei test          # send a test notification
+acabei status        # hub health
+acabei pair          # print the acabei:// pairing link
+acabei dashboard     # open the dashboard in the browser
+acabei read-all      # mark everything as read
+```
+
+| Option | What it does |
+| --- | --- |
+| `--attention` | Sends an interrupting alert instead of a quiet notice. |
+| `--title <text>` | Sets the notification title. |
+| `--project <name>` | Tags the notification with a project name. |
+| `--source <name>` | Tags the notification with the agent or tool that sent it. |
 
 ## Using it from an agent
 
@@ -120,50 +170,92 @@ If you need a decision from me, run:
   acabei --attention --title "I need you" "<the question>"
 ```
 
-The `AGENTS.md` in this repository already carries that instruction for
-agents working here.
+The [`AGENTS.md`](AGENTS.md) in this repository already carries that
+instruction for agents working here: one notice at the end, a short and
+specific summary, and never any secret in the message.
 
 ## Security
 
-- Random 32-byte token; configuration files with `600` permissions.
+- **Random 32-byte token**, generated on first run; configuration files
+  are written with `600` permissions.
 - The hub listens on the LAN and requires `Authorization: Bearer` on every
   data route; the WebSocket validates the token before sending anything.
-- **There is no TLS in the MVP.** To leave the LAN safely, put the hub
-  behind Tailscale/WireGuard or an HTTPS proxy; the app accepts `https://`
-  and uses `wss://` automatically.
+- **There is no TLS in the MVP.** To reach the hub from outside the LAN,
+  put it behind Tailscale/WireGuard or an HTTPS proxy; the app accepts
+  `https://` addresses and uses `wss://` automatically.
 - The dashboard stores the token in the local origin's `localStorage`. Do
-  not open the dashboard on public networks.
+  not open the dashboard on public networks, and never share your pairing
+  link — it carries the token.
 
 ## Repository structure
 
 ```
-hub/       Node server, CLI, dashboard, tests (node:test)
-android/   Kotlin/Compose project (CI-only builds)
-docs/      spec, plans, and screenshots
+hub/       Node.js server, CLI, web dashboard, tests (node:test)
+android/   Kotlin/Jetpack Compose app (built in CI)
+docs/      spec, plans, app icon, and screenshots
+licenses/  font licenses (Outfit, Instrument Sans)
 .github/   CI workflows (Android and hub)
 ```
 
 ## Development
 
+Hub and CLI tests run anywhere with Node.js 20+:
+
 ```bash
-cd hub && npm test        # hub/CLI tests
+cd hub && npm test
 ```
 
-Android: `gradle :app:testDebugUnitTest :app:assembleDebug` (JDK 21 +
-Android SDK 35), or simply push — the workflow does the rest.
+The Android app targets API 35 (minimum API 26) and is built in CI with
+JDK 21 and Android SDK 35. Locally, the equivalent commands are:
+
+```bash
+cd android
+gradle :app:testDebugUnitTest :app:assembleDebug
+```
+
+Pushing a tag that starts with `v` publishes the APK as a
+[GitHub release](https://github.com/micsxnn/acabei/releases).
 
 ## Known limitations
 
 - Android may kill the service under extreme battery saving; the app
-  guides you through exempting it.
+  guides you through exempting it from battery optimization.
 - After rebooting your phone, open Acabei once to restart the foreground
   service.
 - The hub falls back to `localhost` when there is no network interface;
   the app needs the LAN IP.
 - No built-in TLS (see [Security](#security)).
-- History is local: 500 notifications on the hub, 200 on the phone.
+- History is local: up to 500 notifications on the hub and 200 on the
+  phone.
+
+## FAQ
+
+**Do I need an account or a server on the internet?**
+No. The hub runs on your Linux machine and the phone talks to it directly
+over your Wi-Fi network.
+
+**Does it work outside my home network?**
+Not directly — the hub is a LAN service without built-in TLS. Put it
+behind Tailscale/WireGuard or an HTTPS proxy and the app will connect over
+`https://`/`wss://`.
+
+**Which agents can use it?**
+Any agent or script that can run a shell command. If it can execute
+`acabei "done"`, it can notify you.
+
+**Why is there a permanent notification on the phone?**
+Android requires a visible notification for the foreground service that
+keeps the WebSocket connection to the hub alive, so notices arrive
+immediately instead of whenever the system feels like it.
 
 ---
 
+<div align="center">
+
 Built for the local network, with an Android 15 look, and nobody in the
 middle of the way.
+
+Third-party components and fonts are credited in
+[`THIRD_PARTY.md`](THIRD_PARTY.md).
+
+</div>
