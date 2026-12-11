@@ -185,10 +185,11 @@ class AcabeiRepository(context: Context) {
             }
             "event" -> {
                 val event = message.event ?: return
+                val existed = _events.value.any { it.id == event.id }
                 val updated = EventMerge.prepend(_events.value, event)
                 _events.value = updated
                 scope.launch { eventStore.save(updated) }
-                _incoming.tryEmit(event)
+                if (!existed) _incoming.tryEmit(event)
             }
             "read" -> {
                 val id = message.id ?: return

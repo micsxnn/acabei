@@ -67,8 +67,9 @@ Sem instalação: `node hub/bin/acabei "terminei"`.
 O APK é compilado **somente no GitHub Actions** (nada de Gradle/SDK na
 máquina de desenvolvimento):
 
-1. Abra **Actions → Android CI → último run → Artifacts** e baixe
-   `acabei-debug-apk`.
+1. Abra [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml)
+   → último run → **Artifacts** e baixe `acabei-debug-apk`. Releases
+   ficam em [github.com/micsxnn/acabei/releases](https://github.com/micsxnn/acabei/releases).
 2. Instale o APK no celular (permita instalar de fonte desconhecida).
 3. No painel do hub, abra **Parear o celular** e aponte a câmera do
    Android para o QR. O link `acabei://pair?...` abre o app já configurado.

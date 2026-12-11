@@ -234,15 +234,16 @@ private fun StepRow(number: Int, title: String, description: String) {
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
         ) {
-            Text(
-                text = "$number",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .size(28.dp)
-                    .padding(top = 6.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.size(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "$number",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column {

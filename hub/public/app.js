@@ -409,6 +409,9 @@ $('#send-attention').addEventListener('click', () => sendTest('attention'));
 $('#read-all').addEventListener('click', async () => {
   try {
     const result = await api('/api/events/read-all', { method: 'POST' });
+    const now = new Date().toISOString();
+    for (const event of state.events) event.readAt ||= now;
+    renderEvents();
     toast(`${result.changed} avisos lidos`);
   } catch (error) {
     toast(error.message);

@@ -24,6 +24,7 @@ class AcabeiService : Service() {
     private lateinit var repository: AcabeiRepository
     private var observingIncoming = false
     private var observingConnection = false
+    private val notified = LinkedHashSet<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -47,7 +48,10 @@ class AcabeiService : Service() {
             scope.launch {
                 repository.incoming.collect { event ->
                     val settings = repository.settings.value ?: return@collect
-                    NotificationHelper(this@AcabeiService).notify(event, settings)
+                    if (notified.size > 100) notified.remove(notified.first())
+                    if (notified.add(event.id)) {
+                        NotificationHelper(this@AcabeiService).notify(event, settings)
+                    }
                 }
             }
         }
