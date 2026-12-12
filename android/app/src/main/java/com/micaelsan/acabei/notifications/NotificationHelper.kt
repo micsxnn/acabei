@@ -112,6 +112,11 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_ATTENTION = "attention"
         const val CHANNEL_SERVICE = "service"
 
+        fun cancelEvents(context: Context, events: List<AcabeiEvent>) {
+            val manager = NotificationManagerCompat.from(context)
+            events.forEach { event -> manager.cancel(event.id.hashCode()) }
+        }
+
         fun createChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return

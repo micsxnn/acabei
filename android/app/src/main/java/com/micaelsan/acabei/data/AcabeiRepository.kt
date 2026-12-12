@@ -149,6 +149,13 @@ class AcabeiRepository(context: Context) {
         }
     }
 
+    suspend fun clearHistory() {
+        val current = settingsStore.settings.first()
+        if (current.isConfigured) client.clearEvents(current)
+        _events.value = emptyList()
+        eventStore.save(emptyList())
+    }
+
     fun markRead(id: String) {
         val current = _settings.value ?: return
         val readAt = Instant.now().toString()

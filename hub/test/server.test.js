@@ -212,3 +212,25 @@ test('serves the APK for phone install over the LAN', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('clear removes history and broadcasts', async () => {
+  const h = await startHub();
+  try {
+    h.store.add({ kind: 'done', title: 'some' });
+    const ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws?token=${TOKEN}`);
+    await waitFor(ws, 'snapshot');
+    const cleared = waitFor(ws, 'clear');
+    const response = await fetch(`${h.base}/api/events`, {
+      method: 'DELETE',
+      headers: auth(),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).changed, 1);
+    assert.equal(h.store.count(), 0);
+    await cleared;
+    ws.close();
+  } finally {
+    await h.cleanup();
+  }
+});

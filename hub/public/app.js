@@ -383,11 +383,32 @@ async function sendTest(kind) {
   }
 }
 
+function fallbackCopy(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.append(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  return ok;
+}
+
 async function copy(text, label) {
   try {
-    await navigator.clipboard.writeText(text);
-    toast(`${label} copiado`);
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      toast(`${label} copiado`);
+      return;
+    }
   } catch {
+    // cai no fallback abaixo
+  }
+  if (fallbackCopy(text)) {
+    toast(`${label} copiado`);
+  } else {
     toast('não consegui copiar');
   }
 }
@@ -404,8 +425,11 @@ for (const button of document.querySelectorAll('[data-filter]')) {
   });
 }
 
-$('#send-done').addEventListener('click', () => sendTest('done'));
-$('#send-attention').addEventListener('click', () => sendTest('attention'));
+$('#test-done').addEventListener('click', () => sendTest('done'));
+$('#test-attention').addEventListener('click', () => sendTest('attention'));
+for (const button of document.querySelectorAll('[data-copy]')) {
+  button.addEventListener('click', () => copy(button.dataset.copy, 'comando'));
+}
 $('#read-all').addEventListener('click', async () => {
   try {
     const result = await api('/api/events/read-all', { method: 'POST' });

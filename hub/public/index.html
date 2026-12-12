@@ -47,11 +47,11 @@
               e chegam aqui e no celular, na mesma rede. Sem nuvem, sem conta.
             </p>
             <div class="hero-actions">
-              <button class="btn primary" id="send-done" type="button">
-                <span>Enviar um aviso</span>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14 0M13 6l6 6-6 6" /></svg>
-              </button>
-              <button class="btn ghost" id="send-attention" type="button">Pedir atenção</button>
+              <a class="btn primary" href="#agent">
+                <span>Como o agente avisa</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+              </a>
+              <a class="btn ghost" href="#test">Testar canal</a>
             </div>
           </div>
 
@@ -112,6 +112,37 @@
                 <button class="btn small ghost" id="copy-pair" type="button">copiar link</button>
                 <button class="btn small ghost" id="copy-token" type="button">copiar token</button>
                 <a class="btn small ghost" href="/apk">baixar APK</a>
+              </div>
+            </section>
+
+            <section class="card agent" id="agent" aria-labelledby="agent-title">
+              <div class="pair-head">
+                <h2 id="agent-title">Quem avisa é o agente</h2>
+                <span class="badge">terminal</span>
+              </div>
+              <p class="pair-copy">
+                O painel é seu: acompanha, lê, pareia e testa. Quem dispara os
+                avisos é o agente, pelo terminal ou por HTTP.
+              </p>
+              <div class="cmd">
+                <code>acabei "terminei"</code>
+                <button class="mini-btn" type="button" data-copy='acabei "terminei"'>copiar</button>
+              </div>
+              <div class="cmd">
+                <code>acabei --attention "preciso de você"</code>
+                <button class="mini-btn" type="button" data-copy='acabei --attention "preciso de você"'>copiar</button>
+              </div>
+            </section>
+
+            <section class="card test" id="test" aria-labelledby="test-title">
+              <h2 id="test-title">Testar canal</h2>
+              <p class="pair-copy">
+                Só para conferir som e vibração no celular. Não é o fluxo normal
+                do dia a dia.
+              </p>
+              <div class="pair-actions">
+                <button class="btn small ghost" id="test-done" type="button">Concluído</button>
+                <button class="btn small ghost" id="test-attention" type="button">Atenção</button>
               </div>
             </section>
 

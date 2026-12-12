@@ -33,6 +33,11 @@ class AcabeiClient(
         http.newCall(request).execute().use { response -> response.requireSuccess() }
     }
 
+    suspend fun clearEvents(settings: AcabeiSettings) = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/events").delete().build()
+        http.newCall(request).execute().use { response -> response.requireSuccess() }
+    }
+
     suspend fun sendEvent(
         settings: AcabeiSettings,
         kind: EventKind,

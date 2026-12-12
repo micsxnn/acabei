@@ -10,7 +10,7 @@ Uso:
   acabei "a tarefa terminou"
   acabei --attention "preciso de uma decisão"
   acabei --title "Build" --project "acabei" --source opencode "tudo verde"
-  acabei test | status | pair | dashboard | read-all
+  acabei test | status | pair | dashboard | read-all | clear
 
 Flags:
   --attention        aviso que interrompe (heads-up + vibração)
@@ -118,6 +118,9 @@ try {
     const child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
+  } else if (command === 'clear') {
+    const result = await call('/api/events', { method: 'DELETE' });
+    console.log(`✓ ${result.changed} avisos apagados`);
   } else if (command === 'read-all') {
     const result = await call('/api/events/read-all', { method: 'POST' });
     console.log(`✓ ${result.changed} avisos marcados como lidos`);

@@ -36,9 +36,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -75,6 +77,7 @@ import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.data.ConnectionState
 import com.micaelsan.acabei.data.EventKind
+import com.micaelsan.acabei.notifications.NotificationHelper
 import com.micaelsan.acabei.ui.components.BrandMark
 import com.micaelsan.acabei.ui.components.ConnectionOrb
 import com.micaelsan.acabei.ui.components.EventCard
@@ -110,6 +113,7 @@ fun HomeScreen(
 
     var filter by rememberSaveable { mutableStateOf(FeedFilter.All) }
     var refreshing by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
     var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -205,6 +209,7 @@ fun HomeScreen(
                         selected = filter,
                         events = events,
                         onSelect = { filter = it },
+                        onClear = { showClearDialog = true },
                     )
                 }
 
@@ -245,6 +250,40 @@ fun HomeScreen(
                 }
                 item(key = "bottom") { Spacer(Modifier.height(20.dp)) }
             }
+        }
+
+        if (showClearDialog) {
+            AlertDialog(
+                onDismissRequest = { showClearDialog = false },
+                title = { Text("Limpar notificações?") },
+                text = {
+                    Text(
+                        "Apaga o histórico deste celular e do hub. As notificações já " +
+                            "exibidas no Android também desaparecem. O agente não é afetado.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearDialog = false
+                            val toCancel = events
+                            scope.launch {
+                                runCatching { repository.clearHistory() }
+                                    .onSuccess {
+                                        NotificationHelper.cancelEvents(context, toCancel)
+                                        snackbar.showSnackbar("Histórico limpo.")
+                                    }
+                                    .onFailure {
+                                        snackbar.showSnackbar("O hub não respondeu; nada foi apagado.")
+                                    }
+                            }
+                        },
+                    ) { Text("Limpar") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearDialog = false }) { Text("Cancelar") }
+                },
+            )
         }
     }
 }
@@ -442,6 +481,7 @@ private fun FilterRow(
     selected: FeedFilter,
     events: List<AcabeiEvent>,
     onSelect: (FeedFilter) -> Unit,
+    onClear: () -> Unit,
 ) {
     fun count(filter: FeedFilter): Int = when (filter) {
         FeedFilter.All -> events.size
@@ -450,35 +490,49 @@ private fun FilterRow(
     }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        FeedFilter.entries.forEach { filter ->
-            FilterChip(
-                selected = selected == filter,
-                onClick = { onSelect(filter) },
-                label = {
-                    Text(
-                        text = "${filter.label} ${count(filter)}",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
-                shape = CircleShape,
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FeedFilter.entries.forEach { filter ->
+                FilterChip(
                     selected = selected == filter,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    selectedBorderColor = Color.Transparent,
-                ),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                ),
+                    onClick = { onSelect(filter) },
+                    label = {
+                        Text(
+                            text = "${filter.label} ${count(filter)}",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                    shape = CircleShape,
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected == filter,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant,
+                        selectedBorderColor = Color.Transparent,
+                    ),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                )
+            }
+        }
+        TextButton(onClick = onClear, enabled = events.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteSweep,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
             )
+            Spacer(Modifier.width(4.dp))
+            Text("Limpar")
         }
     }
 }
