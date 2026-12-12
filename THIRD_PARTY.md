@@ -8,6 +8,9 @@ abaixo estão nos sites dos projetos; as licenças de fonte estão em
 - AndroidX, Jetpack Compose, Material 3 e Material Icons — Apache License 2.0.
 - Kotlin, kotlinx.coroutines, kotlinx.serialization — Apache License 2.0.
 - OkHttp e Okio — Apache License 2.0.
+- CameraX — Apache License 2.0.
+- ML Kit Barcode Scanning (Google) — termos do Google ML Kit, processamento
+  on-device.
 
 ## Hub / CLI
 - Node.js — licença MIT (runtime).
