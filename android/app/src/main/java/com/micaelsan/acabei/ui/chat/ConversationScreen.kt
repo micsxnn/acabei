@@ -96,7 +96,7 @@ fun ConversationScreen(
     val listState = rememberLazyListState()
     var text by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages) {
         repository.markChatSeen()
         if (messages.isNotEmpty()) {
             delay(50)
