@@ -3,6 +3,7 @@ package com.micaelsan.acabei.ui
 sealed interface AcabeiDeepLink {
     data class Event(val id: String) : AcabeiDeepLink
     data class Paired(val host: String) : AcabeiDeepLink
+    data object Chat : AcabeiDeepLink
 }
 
 object Routes {
