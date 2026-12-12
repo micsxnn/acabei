@@ -34,6 +34,7 @@ import com.micaelsan.acabei.ui.components.BrandMark
 import com.micaelsan.acabei.ui.detail.EventDetailScreen
 import com.micaelsan.acabei.ui.home.HomeScreen
 import com.micaelsan.acabei.ui.onboarding.OnboardingScreen
+import com.micaelsan.acabei.ui.scan.ScannerScreen
 import com.micaelsan.acabei.ui.settings.SettingsScreen
 import com.micaelsan.acabei.ui.theme.AcabeiTheme
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +56,16 @@ fun AcabeiRoot(
         val navController = rememberNavController()
         val startDestination = remember {
             if (settings?.isConfigured == true) Routes.HOME else Routes.ONBOARDING
+        }
+
+        fun goHomeAfterPairing() {
+            val popped = navController.popBackStack(Routes.HOME, false)
+            if (!popped) {
+                navController.navigate(Routes.HOME) {
+                    popUpTo(navController.graph.startDestinationId) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
         }
 
         LaunchedEffect(settings?.isConfigured) {
@@ -117,18 +128,20 @@ fun AcabeiRoot(
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     repository = repository,
+                    onScan = { navController.navigate(Routes.SCAN) },
                     onBack = { navController.popBackStack() },
                 )
             }
             composable(Routes.ONBOARDING) {
                 OnboardingScreen(
+                    onScan = { navController.navigate(Routes.SCAN) },
+                )
+            }
+            composable(Routes.SCAN) {
+                ScannerScreen(
                     repository = repository,
-                    onDone = {
-                        navController.navigate(Routes.HOME) {
-                            popUpTo(Routes.ONBOARDING) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
+                    onClose = { navController.popBackStack() },
+                    onPaired = { goHomeAfterPairing() },
                 )
             }
             composable(

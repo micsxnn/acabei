@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,22 +28,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PriorityHigh
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,14 +62,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.data.AcabeiRepository
+import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.data.ConnectionState
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.service.AcabeiService
@@ -83,6 +81,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     repository: AcabeiRepository,
+    onScan: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -98,18 +97,41 @@ fun SettingsScreen(
 
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var serverUrl by rememberSaveable(current.serverUrl) { mutableStateOf(current.serverUrl) }
-    var token by rememberSaveable(current.token) { mutableStateOf(current.token) }
-    var deviceName by rememberSaveable(current.deviceName) { mutableStateOf(current.deviceName) }
-    var tokenVisible by rememberSaveable { mutableStateOf(false) }
     var notifyDone by rememberSaveable(current.notifyDone) { mutableStateOf(current.notifyDone) }
     var notifyAttention by rememberSaveable(current.notifyAttention) { mutableStateOf(current.notifyAttention) }
     var dynamicColor by rememberSaveable(current.dynamicColor) { mutableStateOf(current.dynamicColor) }
-    var urlError by rememberSaveable { mutableStateOf(false) }
     var granted by remember { mutableStateOf(notificationsGranted(context)) }
+    var cameraGranted by remember { mutableStateOf(hasCamera(context)) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted = it }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { allowed ->
+        cameraGranted = allowed
+        if (allowed) {
+            onScan()
+        } else {
+            Toast.makeText(context, "Libere a câmera para ler o QR.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        granted = notificationsGranted(context)
+        cameraGranted = hasCamera(context)
+    }
+
+    fun persist(transform: (AcabeiSettings) -> AcabeiSettings) {
+        scope.launch {
+            repository.saveSettings(transform(repository.settings.value ?: current))
+        }
+    }
+
+    fun startScan() {
+        if (cameraGranted) onScan() else cameraLauncher.launch(Manifest.permission.CAMERA)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -117,9 +139,7 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = {
-                    Text("Ajustes", style = MaterialTheme.typography.titleMedium)
-                },
+                title = { Text("Ajustes", style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar")
@@ -144,95 +164,45 @@ fun SettingsScreen(
             SectionCard {
                 Text("Hub", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "O endereço e o token que o painel mostrou em “Parear o celular”.",
+                    text = if (current.isConfigured) {
+                        AcabeiUrls.hostLabel(current.serverUrl)
+                    } else {
+                        "Nenhum hub pareado"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Text(
+                    "O pareamento é só por QR, direto do painel. Não há token para digitar.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
                 )
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it; urlError = false },
-                    label = { Text("Endereço do hub") },
-                    placeholder = { Text("192.168.3.14:4747") },
-                    singleLine = true,
-                    isError = urlError,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text("Token") },
-                    singleLine = true,
-                    visualTransformation = if (tokenVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = { tokenVisible = !tokenVisible }) {
-                            Icon(
-                                imageVector = if (tokenVisible) {
-                                    Icons.Rounded.VisibilityOff
-                                } else {
-                                    Icons.Rounded.Visibility
-                                },
-                                contentDescription = if (tokenVisible) "Esconder token" else "Mostrar token",
-                            )
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = deviceName,
-                    onValueChange = { deviceName = it },
-                    label = { Text("Nome deste celular") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (urlError) {
-                    Text(
-                        "Confira o endereço e o token.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
+                ConnectionLine(connection)
                 Spacer(Modifier.height(14.dp))
                 Button(
-                    onClick = {
-                        val normalized = AcabeiUrls.normalizeServerUrl(serverUrl)
-                        if (normalized == null || token.isBlank()) {
-                            urlError = true
-                            return@Button
-                        }
-                        scope.launch {
-                            repository.saveSettings(
-                                current.copy(
-                                    serverUrl = normalized,
-                                    token = token.trim(),
-                                    deviceName = deviceName.trim(),
-                                    notifyDone = notifyDone,
-                                    notifyAttention = notifyAttention,
-                                    dynamicColor = dynamicColor,
-                                ),
-                            )
-                            AcabeiService.start(context)
-                            snackbar.showSnackbar("Conexão salva.")
-                        }
-                    },
+                    onClick = { startScan() },
                     shape = CircleShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Salvar e conectar")
+                    Icon(
+                        imageVector = Icons.Rounded.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (current.isConfigured) "Escanear novo QR" else "Escanear QR do painel")
                 }
-                Spacer(Modifier.height(12.dp))
-                ConnectionLine(connection)
+                TextButton(
+                    onClick = {
+                        repository.disconnect()
+                        AcabeiService.stop(context)
+                        scope.launch { snackbar.showSnackbar("Desconectado. Escaneie o QR para voltar.") }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Desconectar deste hub")
+                }
             }
 
             SectionCard {
@@ -247,13 +217,19 @@ fun SettingsScreen(
                     title = "Tarefa concluída",
                     description = "Aviso discreto, sem heads-up.",
                     checked = notifyDone,
-                    onCheckedChange = { notifyDone = it },
+                    onCheckedChange = { value ->
+                        notifyDone = value
+                        persist { it.copy(notifyDone = value) }
+                    },
                 )
                 SettingSwitch(
                     title = "Preciso de atenção",
                     description = "Interrompe, vibra e abre o aviso.",
                     checked = notifyAttention,
-                    onCheckedChange = { notifyAttention = it },
+                    onCheckedChange = { value ->
+                        notifyAttention = value
+                        persist { it.copy(notifyAttention = value) }
+                    },
                 )
                 if (!granted) {
                     Spacer(Modifier.height(6.dp))
@@ -284,7 +260,10 @@ fun SettingsScreen(
                         title = "Cores do sistema",
                         description = "Material You usa a paleta do seu papel de parede.",
                         checked = dynamicColor,
-                        onCheckedChange = { dynamicColor = it },
+                        onCheckedChange = { value ->
+                            dynamicColor = value
+                            persist { it.copy(dynamicColor = value) }
+                        },
                     )
                 }
             }
@@ -357,17 +336,6 @@ fun SettingsScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Abrir ajustes de bateria")
                 }
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = {
-                        repository.disconnect()
-                        AcabeiService.stop(context)
-                        scope.launch { snackbar.showSnackbar("Desconectado. O hub continua no ar.") }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Desconectar deste hub")
-                }
             }
 
             Surface(
@@ -390,17 +358,17 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     TextButton(
                         onClick = {
-                            val url = AcabeiUrls.browserUrl(
-                                current.serverUrl,
-                                current.token,
-                            )
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
+                            if (current.isConfigured) {
+                                val url = AcabeiUrls.browserUrl(current.serverUrl, current.token)
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
                             }
                         },
+                        enabled = current.isConfigured,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                     ) {
                         Text("Abrir o painel no navegador")
@@ -426,7 +394,7 @@ private fun ConnectionLine(connection: ConnectionState) {
         else -> "Sem conexão"
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.layout.Box(
+        Box(
             Modifier
                 .size(8.dp)
                 .background(color, CircleShape),
@@ -468,5 +436,10 @@ private fun SettingSwitch(
 private fun notificationsGranted(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
     return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+}
+
+private fun hasCamera(context: Context): Boolean {
+    return ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
         PackageManager.PERMISSION_GRANTED
 }

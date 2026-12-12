@@ -50,7 +50,7 @@ a channel that never leaves your own network:
 | **One-line CLI** | Any agent or script can notify you with a single command: `acabei "done"`. |
 | **Native Android app** | Kotlin and Jetpack Compose, Material 3, light/dark theme, history on the phone, and a foreground service that keeps the connection alive. |
 | **Live dashboard** | A web panel served by the hub, plus desktop notifications through `notify-send`. |
-| **QR pairing** | Point the phone camera at the dashboard QR code and the app opens already configured. |
+| **QR pairing** | In the app, tap **Scan QR** and point it at the dashboard code; it configures itself. |
 
 Acabei has three pieces, and only one of them is central:
 
@@ -116,10 +116,9 @@ needed on the development machine:
    [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
    pick the latest run, and download `acabei-debug-apk` from **Artifacts**.
 2. Install the APK on your phone (allow installs from unknown sources).
-3. In the hub dashboard, open **Pair your phone** and point the Android
-   camera at the QR code. The `acabei://pair?...` link opens the app
-   already configured. You can also type the address and token manually
-   under **Settings / first use**.
+3. In the hub dashboard, open **Pair your phone**. In the app, tap
+   **Scan QR** and point the phone at the code. Address and token are
+   configured automatically — there is nothing to type.
 4. Grant notification permission and, if you like, exempt the app from
    battery optimization. The app keeps a permanent connection
    notification while it is linked to the hub.

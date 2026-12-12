@@ -50,7 +50,7 @@ Acabei fecha essa lacuna com um canal que nunca sai da sua própria rede:
 | **CLI de uma linha** | Qualquer agente ou script avisa você com um único comando: `acabei "terminei"`. |
 | **App Android nativo** | Kotlin e Jetpack Compose, Material 3, tema claro/escuro, histórico no celular e serviço em primeiro plano que mantém a conexão viva. |
 | **Painel ao vivo** | Painel web servido pelo hub, além de notificação do desktop via `notify-send`. |
-| **Pareamento por QR** | Aponte a câmera do celular para o QR do painel e o app abre já configurado. |
+| **Pareamento por QR** | No app, toque em **Escanear QR** e aponte para o código do painel; ele se configura sozinho. |
 
 O Acabei tem três peças, e só uma delas é central:
 
@@ -115,10 +115,9 @@ máquina de desenvolvimento:
    [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
    escolha o último run e baixe `acabei-debug-apk` em **Artifacts**.
 2. Instale o APK no celular (permita instalar de fonte desconhecida).
-3. No painel do hub, abra **Parear o celular** e aponte a câmera do
-   Android para o QR. O link `acabei://pair?...` abre o app já
-   configurado. Também dá para digitar endereço e token em
-   **Ajustes / primeiro uso**.
+3. No painel do hub, abra **Parear o celular**. No app, toque em
+   **Escanear QR** e aponte para o código. Endereço e token são
+   configurados sozinhos — não há nada para digitar.
 4. Conceda notificações e, se quiser, libere o app da otimização de
    bateria. O app mantém uma notificação permanente de conexão enquanto
    está ligado ao hub.
