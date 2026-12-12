@@ -87,12 +87,13 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.micaelsan.acabei.data.AcabeiRepository
-import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.service.AcabeiService
 import com.micaelsan.acabei.ui.components.BrandMark
 import com.micaelsan.acabei.util.AcabeiUrls
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -167,6 +168,10 @@ fun ScannerScreen(
         }
     }
 
+    LaunchedEffect(camera, torch) {
+        camera?.cameraControl?.enableTorch(torch)
+    }
+
     fun finish(raw: String) {
         if (!scanned.compareAndSet(false, true)) return
         val pairing = AcabeiUrls.parsePairing(raw)
@@ -177,15 +182,21 @@ fun ScannerScreen(
         }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
-            val current = repository.settings.value ?: AcabeiSettings()
-            repository.saveSettings(
-                current.copy(
-                    serverUrl = pairing.serverUrl,
-                    token = pairing.token,
-                ),
-            )
-            AcabeiService.start(context)
-            onPaired()
+            runCatching {
+                val current = repository.settings.value
+                    ?: repository.settings.filterNotNull().first()
+                repository.saveSettings(
+                    current.copy(
+                        serverUrl = pairing.serverUrl,
+                        token = pairing.token,
+                    ),
+                )
+                AcabeiService.start(context)
+                onPaired()
+            }.onFailure {
+                scanned.set(false)
+                message = "Não consegui salvar o pareamento. Tente de novo."
+            }
         }
     }
 
@@ -282,10 +293,7 @@ fun ScannerScreen(
             Spacer(Modifier.weight(1f))
             Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.45f)) {
                 IconButton(
-                    onClick = {
-                        torch = !torch
-                        camera?.cameraControl?.enableTorch(torch)
-                    },
+                    onClick = { torch = !torch },
                     enabled = camera != null,
                 ) {
                     Icon(
@@ -461,7 +469,10 @@ private fun analyzeProxy(
     val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
     scanner.process(image)
         .addOnSuccessListener { barcodes ->
-            barcodes.firstNotNullOfOrNull { it.rawValue }?.let(onRaw)
+            val raws = barcodes.mapNotNull { it.rawValue }
+            val preferred = raws.firstOrNull { AcabeiUrls.parsePairing(it) != null }
+                ?: raws.firstOrNull()
+            preferred?.let(onRaw)
         }
         .addOnCompleteListener { proxy.close() }
 }

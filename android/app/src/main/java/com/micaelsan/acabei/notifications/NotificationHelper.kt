@@ -67,7 +67,7 @@ class NotificationHelper(private val context: Context) {
         }
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(event.id.hashCode(), builder.build())
+            NotificationManagerCompat.from(context).notify(event.id, EVENT_NOTIFICATION_ID, builder.build())
         }
     }
 
@@ -111,10 +111,15 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_DONE = "done"
         const val CHANNEL_ATTENTION = "attention"
         const val CHANNEL_SERVICE = "service"
+        private const val EVENT_NOTIFICATION_ID = 0
 
         fun cancelEvents(context: Context, events: List<AcabeiEvent>) {
             val manager = NotificationManagerCompat.from(context)
-            events.forEach { event -> manager.cancel(event.id.hashCode()) }
+            events.forEach { event ->
+                manager.cancel(event.id, EVENT_NOTIFICATION_ID)
+                // compatibilidade com avisos postados antes da tag
+                manager.cancel(event.id.hashCode())
+            }
         }
 
         fun createChannels(context: Context) {
