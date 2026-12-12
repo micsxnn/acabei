@@ -168,6 +168,10 @@ working; it is delivered at the next safe checkpoint. The OpenCode plugin
 uses `delivery: "steer"` and delivers before the next model call, even
 mid-task. Other agents use MCP or the CLI.
 
+Swipe an agent reply to the right to quote it and start a reply; the quote
+travels with the message. The trash icon clears the conversation on the
+hub and the app (the notice feed is untouched).
+
 The purple badge is honest: **queued → delivered → replied**. A reply only
 exists when the agent calls `acabei_reply`/`acabei reply`; no text is
 invented. One conversation per hub and one active agent at a time in 1.1.

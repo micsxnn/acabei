@@ -35,6 +35,9 @@ Ferramentas:
 - `acabei_reply` — responde uma mensagem pelo `messageId`.
 - `acabei_status` — informa `trabalhando`/`parado`.
 
+Mensagens podem carregar `quote: {id, text}` (o “responder” com citação do
+app). O agente recebe o trecho citado no prompt/JSON.
+
 Instrução para o agente (AGENTS.md, CLAUDE.md, regras do Cursor/Codex):
 
 ```text
@@ -51,6 +54,7 @@ acabei inbox --json     # idem, em JSON
 acabei listen           # espera a próxima mensagem (até 10 min)
 acabei reply <id> "..." # responde
 acabei messages         # histórico da conversa
+acabei clear-chat       # apaga a conversa no hub
 acabei say "..."        # manda uma mensagem ao agente (do Linux)
 acabei status
 ```

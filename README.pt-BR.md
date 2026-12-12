@@ -167,6 +167,10 @@ trabalha; ela é entregue no próximo ponto seguro. No OpenCode, o plugin usa
 `delivery: "steer"` e entrega antes da próxima chamada de modelo, mesmo no
 meio da tarefa. Outros agentes usam MCP ou CLI.
 
+Arraste uma resposta do agente para a direita para citá-la e começar a
+responder; a citação viaja com a mensagem. A lixeira no topo limpa a
+conversa no hub e no app (o mural de avisos não é afetado).
+
 O selo é honesto: **na fila → entregue → respondida**. A resposta só existe
 quando o agente chama `acabei_reply`/`acabei reply`; nenhum texto é
 inventado. Uma conversa por hub e um agente ativo por vez no 1.1.
