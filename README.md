@@ -148,6 +148,10 @@ acabei status        # hub health
 acabei pair          # print the acabei:// pairing link
 acabei dashboard     # open the dashboard in the browser
 acabei read-all      # mark everything as read
+acabei say "..."     # send a message to the agent
+acabei inbox         # agent: take and acknowledge messages
+acabei reply <id> "..."  # agent: reply
+acabei messages      # conversation history
 ```
 
 | Option | What it does |
@@ -156,6 +160,34 @@ acabei read-all      # mark everything as read
 | `--title <text>` | Sets the notification title. |
 | `--project <name>` | Tags the notification with a project name. |
 | `--source <name>` | Tags the notification with the agent or tool that sent it. |
+
+## Conversation (1.1)
+
+The app has a **Conversation** screen. Send a message while the agent is
+working; it is delivered at the next safe checkpoint. The OpenCode plugin
+uses `delivery: "steer"` and delivers before the next model call, even
+mid-task. Other agents use MCP or the CLI.
+
+The purple badge is honest: **queued → delivered → replied**. A reply only
+exists when the agent calls `acabei_reply`/`acabei reply`; no text is
+invented. One conversation per hub and one active agent at a time in 1.1.
+
+See [docs/integrations.md](docs/integrations.md) for MCP, CLI and OpenCode
+configuration.
+
+## Updates
+
+The hub serves a version manifest at `/api/update`. When the installed app
+is older, it shows an **update card** and sends one notification per version.
+The download opens `/apk`, served by the same hub. Bump
+`android/app/build.gradle.kts` and `hub/update.json` when releasing.
+
+## Custom sounds
+
+Notifications use the three chimes in `android/app/src/main/res/raw/`
+(completed, attention, reply). Android does not allow changing a channel's
+sound after creation, so 1.1 creates `done_v2`, `attention_v2`,
+`messages_v1` and `updates_v1`. The **Sound** switch is in Settings.
 
 ## Using it from an agent
 

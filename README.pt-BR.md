@@ -147,6 +147,10 @@ acabei status        # saúde do hub
 acabei pair          # imprime o link acabei:// de pareamento
 acabei dashboard     # abre o painel no navegador
 acabei read-all      # marca tudo como lido
+acabei say "..."     # manda uma mensagem ao agente
+acabei inbox         # agente: pega e confirma mensagens
+acabei reply <id> "..."  # agente: responde
+acabei messages      # histórico da conversa
 ```
 
 | Opção | O que faz |
@@ -155,6 +159,33 @@ acabei read-all      # marca tudo como lido
 | `--title <texto>` | Define o título do aviso. |
 | `--project <nome>` | Marca o aviso com o nome do projeto. |
 | `--source <nome>` | Marca o aviso com o agente ou ferramenta que enviou. |
+
+## Conversa (1.1)
+
+O app tem uma tela **Conversa**. Mande uma mensagem enquanto o agente
+trabalha; ela é entregue no próximo ponto seguro. No OpenCode, o plugin usa
+`delivery: "steer"` e entrega antes da próxima chamada de modelo, mesmo no
+meio da tarefa. Outros agentes usam MCP ou CLI.
+
+O selo é honesto: **na fila → entregue → respondida**. A resposta só existe
+quando o agente chama `acabei_reply`/`acabei reply`; nenhum texto é
+inventado. Uma conversa por hub e um agente ativo por vez no 1.1.
+
+Veja [docs/integrations.md](docs/integrations.md) para MCP, CLI e OpenCode.
+
+## Atualizações
+
+O hub publica um manifesto em `/api/update`. Quando o app instalado está
+velho, ele mostra um **card de atualização** e manda uma notificação por
+versão. O download abre o `/apk` do próprio hub. Ao lançar, suba
+`android/app/build.gradle.kts` e `hub/update.json`.
+
+## Sons personalizados
+
+As notificações usam os três chimes em `android/app/src/main/res/raw/`
+(concluído, atenção e resposta). O Android não deixa trocar o som de um
+canal depois de criado, então a 1.1 cria `done_v2`, `attention_v2`,
+`messages_v1` e `updates_v1`. O switch **Som** fica nos Ajustes.
 
 ## Uso pelo agente
 

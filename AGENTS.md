@@ -24,4 +24,15 @@ acabei --attention --title "Preciso de você" "<pergunta objetiva>"
   falha no resultado final; não fique tentando em loop.
 - Nunca coloque segredos, tokens ou dados sensíveis na mensagem.
 
-O hub e o app estão descritos em `README.md`.
+## Conversa
+
+Se o dono mandar uma mensagem pelo app Acabei:
+
+- leia com `acabei inbox`/`acabei_inbox`/plugin;
+- responda com `acabei reply <id> "..."`/`acabei_reply`;
+- ajuste a tarefa; nunca invente uma resposta;
+- se estiver no OpenCode, a mensagem chega via `steer` antes da próxima
+  chamada de modelo.
+
+O hub e o app estão descritos em `README.md`; integrações em
+`docs/integrations.md`.
