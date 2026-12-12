@@ -1,6 +1,8 @@
 package com.micaelsan.acabei.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -56,6 +58,21 @@ fun EventCard(
         targetValue = if (pressed) 0.985f else 1f,
         label = "event-press",
     )
+    val background by animateColorAsState(
+        targetValue = if (unread) colors.primary.copy(alpha = 0.055f) else colors.surface,
+        animationSpec = tween(320),
+        label = "event-background",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (unread) colors.primary.copy(alpha = 0.22f) else colors.outlineVariant,
+        animationSpec = tween(320),
+        label = "event-border",
+    )
+    val dotScale by animateFloatAsState(
+        targetValue = if (unread) 1f else 0f,
+        animationSpec = tween(240),
+        label = "event-dot",
+    )
     val kindColor = if (event.kind == EventKind.Attention) colors.error else colors.secondary
 
     Surface(
@@ -73,11 +90,8 @@ fun EventCard(
                 onClick = onClick,
             ),
         shape = shape,
-        color = if (unread) colors.primary.copy(alpha = 0.055f) else colors.surface,
-        border = BorderStroke(
-            1.dp,
-            if (unread) colors.primary.copy(alpha = 0.22f) else colors.outlineVariant,
-        ),
+        color = background,
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -145,6 +159,11 @@ fun EventCard(
                     Modifier
                         .padding(start = 8.dp, top = 6.dp)
                         .size(8.dp)
+                        .graphicsLayer {
+                            scaleX = dotScale
+                            scaleY = dotScale
+                            alpha = dotScale
+                        }
                         .background(colors.primary, CircleShape),
                 )
             }

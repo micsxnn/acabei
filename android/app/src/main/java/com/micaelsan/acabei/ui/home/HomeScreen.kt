@@ -7,9 +7,13 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -81,6 +85,7 @@ import com.micaelsan.acabei.notifications.NotificationHelper
 import com.micaelsan.acabei.ui.components.BrandMark
 import com.micaelsan.acabei.ui.components.ConnectionOrb
 import com.micaelsan.acabei.ui.components.EventCard
+import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.components.StatusPill
 import com.micaelsan.acabei.ui.dayLabel
 import com.micaelsan.acabei.util.AcabeiUrls
@@ -167,23 +172,29 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header") {
-                    HomeHeader(
-                        connection = connection,
-                        onOpenSettings = onOpenSettings,
-                    )
+                    Reveal {
+                        HomeHeader(
+                            connection = connection,
+                            onOpenSettings = onOpenSettings,
+                        )
+                    }
                 }
                 item(key = "hero") {
-                    HeroCard(
-                        unread = unread,
-                        connection = connection,
-                        settings = settings,
-                    )
+                    Reveal(delayMillis = 45) {
+                        HeroCard(
+                            unread = unread,
+                            connection = connection,
+                            settings = settings,
+                        )
+                    }
                 }
                 item(key = "permission") {
                     AnimatedVisibility(
                         visible = !notificationsGranted,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        enter = fadeIn(tween(200)) +
+                            expandVertically(tween(260), expandFrom = Alignment.Top),
+                        exit = fadeOut(tween(140)) +
+                            shrinkVertically(tween(220), shrinkTowards = Alignment.Top),
                     ) {
                         PermissionCard(
                             onGrant = {
@@ -198,28 +209,34 @@ fun HomeScreen(
                 }
                 if (connection is ConnectionState.Error) {
                     item(key = "connection-error") {
-                        ErrorCard(
-                            message = (connection as ConnectionState.Error).message,
-                            onOpenSettings = onOpenSettings,
-                        )
+                        Reveal {
+                            ErrorCard(
+                                message = (connection as ConnectionState.Error).message,
+                                onOpenSettings = onOpenSettings,
+                            )
+                        }
                     }
                 }
                 item(key = "filters") {
-                    FilterRow(
-                        selected = filter,
-                        events = events,
-                        onSelect = { filter = it },
-                        onClear = { showClearDialog = true },
-                    )
+                    Reveal(delayMillis = 90) {
+                        FilterRow(
+                            selected = filter,
+                            events = events,
+                            onSelect = { filter = it },
+                            onClear = { showClearDialog = true },
+                        )
+                    }
                 }
 
                 if (rows.isEmpty()) {
                     item(key = "empty") {
-                        EmptyState(
-                            filter = filter,
-                            onSendTest = { sendTest(EventKind.Done) },
-                            onOpenSettings = onOpenSettings,
-                        )
+                        Reveal(delayMillis = 120) {
+                            EmptyState(
+                                filter = filter,
+                                onSendTest = { sendTest(EventKind.Done) },
+                                onOpenSettings = onOpenSettings,
+                            )
+                        }
                     }
                 } else {
                     rows.forEach { row ->
@@ -330,7 +347,9 @@ private fun HeroCard(
     settings: AcabeiSettings?,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

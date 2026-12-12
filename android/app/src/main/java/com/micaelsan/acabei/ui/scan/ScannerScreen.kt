@@ -16,6 +16,15 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -296,11 +305,22 @@ fun ScannerScreen(
                     onClick = { torch = !torch },
                     enabled = camera != null,
                 ) {
-                    Icon(
-                        imageVector = if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                        contentDescription = if (torch) "Desligar lanterna" else "Ligar lanterna",
-                        tint = Color.White,
-                    )
+                    AnimatedContent(
+                        targetState = torch,
+                        transitionSpec = {
+                            (fadeIn(androidx.compose.animation.core.tween(150)) +
+                                scaleIn(initialScale = 0.7f)) togetherWith
+                                (fadeOut(androidx.compose.animation.core.tween(120)) +
+                                    scaleOut(targetScale = 0.7f))
+                        },
+                        label = "torch",
+                    ) { on ->
+                        Icon(
+                            imageVector = if (on) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                            contentDescription = if (on) "Desligar lanterna" else "Ligar lanterna",
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
         }
@@ -324,17 +344,25 @@ fun ScannerScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.72f),
             )
-            message?.let {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.Black.copy(alpha = 0.72f),
-                ) {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
+            AnimatedVisibility(
+                visible = message != null,
+                enter = fadeIn(androidx.compose.animation.core.tween(160)) +
+                    expandVertically(androidx.compose.animation.core.tween(200)),
+                exit = fadeOut(androidx.compose.animation.core.tween(120)) +
+                    shrinkVertically(androidx.compose.animation.core.tween(160)),
+            ) {
+                message?.let {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.72f),
+                    ) {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -368,11 +396,11 @@ private fun ScannerOverlay() {
         }
         drawPath(scrim, Color.Black.copy(alpha = 0.55f))
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.9f),
+            color = Color.White.copy(alpha = 0.5f + 0.4f * (1f - progress)),
             topLeft = Offset(left, top),
             size = Size(frame, frame),
             cornerRadius = radius,
-            style = Stroke(width = 2.dp.toPx()),
+            style = Stroke(width = (1.6.dp + 0.6.dp * (1f - progress)).toPx()),
         )
 
         val inset = 30.dp.toPx()

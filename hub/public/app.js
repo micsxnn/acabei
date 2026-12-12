@@ -267,8 +267,6 @@ async function refresh() {
 
 function renderMeta() {
   $('#meta-url').textContent = location.origin;
-  const token = state.token;
-  $('#meta-token').textContent = token ? `${token.slice(0, 6)}…${token.slice(-4)}` : '—';
   $('#meta-version').textContent = state.version ? `v${state.version}` : '—';
   $('#meta-clients').textContent =
     state.clients === 1 ? '1 conectado' : `${state.clients} conectados`;
@@ -441,11 +439,6 @@ $('#read-all').addEventListener('click', async () => {
     toast(error.message);
   }
 });
-$('#copy-pair').addEventListener('click', () => {
-  if (state.pair?.uri) copy(state.pair.uri, 'link');
-});
-$('#copy-token').addEventListener('click', () => copy(state.token, 'token'));
-
 $('#theme').addEventListener('click', () => {
   const root = document.documentElement;
   const current = root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');

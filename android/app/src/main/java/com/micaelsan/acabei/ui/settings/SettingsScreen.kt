@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,6 +36,12 @@ import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -73,6 +80,7 @@ import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.data.ConnectionState
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.service.AcabeiService
+import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.components.SectionCard
 import com.micaelsan.acabei.util.AcabeiUrls
 import kotlinx.coroutines.launch
@@ -161,7 +169,7 @@ fun SettingsScreen(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SectionCard {
+            RevealSection(delayMillis = 0) {
                 Text("Hub", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     text = if (current.isConfigured) {
@@ -205,7 +213,7 @@ fun SettingsScreen(
                 }
             }
 
-            SectionCard {
+            RevealSection(delayMillis = 55) {
                 Text("Notificações", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "Escolha o que interrompe você.",
@@ -248,7 +256,7 @@ fun SettingsScreen(
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                SectionCard {
+                RevealSection(delayMillis = 110) {
                     Text("Aparência", style = MaterialTheme.typography.headlineSmall)
                     Text(
                         "A paleta da marca é o padrão. As cores do papel de parede são opcionais.",
@@ -268,7 +276,7 @@ fun SettingsScreen(
                 }
             }
 
-            SectionCard {
+            RevealSection(delayMillis = 165) {
                 Text("Testar", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "O aviso deve chegar aqui mesmo com o app em segundo plano.",
@@ -310,7 +318,7 @@ fun SettingsScreen(
                 }
             }
 
-            SectionCard {
+            RevealSection(delayMillis = 220) {
                 Text("Manter vivo", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "Se o Android dormir com o app, o aviso pode atrasar. Libere o Acabei da otimização de bateria.",
@@ -381,12 +389,16 @@ fun SettingsScreen(
 
 @Composable
 private fun ConnectionLine(connection: ConnectionState) {
-    val color = when (connection) {
-        is ConnectionState.Connected -> MaterialTheme.colorScheme.secondary
-        is ConnectionState.Connecting -> MaterialTheme.colorScheme.primary
-        is ConnectionState.Error -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val color by animateColorAsState(
+        targetValue = when (connection) {
+            is ConnectionState.Connected -> MaterialTheme.colorScheme.secondary
+            is ConnectionState.Connecting -> MaterialTheme.colorScheme.primary
+            is ConnectionState.Error -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(320),
+        label = "connection-color",
+    )
     val text = when (connection) {
         is ConnectionState.Connected -> "Conectado ao hub"
         is ConnectionState.Connecting -> "Conectando…"
@@ -400,11 +412,17 @@ private fun ConnectionLine(connection: ConnectionState) {
                 .background(color, CircleShape),
         )
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "connection-text",
+        ) { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -430,6 +448,16 @@ private fun SettingSwitch(
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun RevealSection(
+    delayMillis: Int,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Reveal(delayMillis = delayMillis) {
+        SectionCard { content() }
     }
 }
 

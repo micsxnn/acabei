@@ -1,6 +1,11 @@
 package com.micaelsan.acabei.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -73,8 +78,19 @@ fun StatusPill(state: ConnectionState) {
         is ConnectionState.Error -> "atenção"
         else -> "sem conexão"
     }
+    val pulse by rememberInfiniteTransition(label = "status-pulse").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(1500),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "status-alpha",
+    )
+    val breathing = state is ConnectionState.Connected || state is ConnectionState.Connecting
 
     Surface(
+        modifier = Modifier.animateContentSize(),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = androidx.compose.foundation.BorderStroke(
@@ -90,13 +106,19 @@ fun StatusPill(state: ConnectionState) {
             Box(
                 Modifier
                     .size(8.dp)
-                    .background(color, CircleShape),
+                    .background(if (breathing) color.copy(alpha = pulse) else color, CircleShape),
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            AnimatedContent(
+                targetState = label,
+                transitionSpec = { fadeIn(androidx.compose.animation.core.tween(180)) togetherWith fadeOut(androidx.compose.animation.core.tween(120)) },
+                label = "status-label",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

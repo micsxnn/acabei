@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.ui.components.LabelValue
+import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.components.SectionCard
 import com.micaelsan.acabei.ui.fullTime
 import com.micaelsan.acabei.ui.relativeTime
@@ -88,13 +89,17 @@ fun EventDetailScreen(
                     .padding(padding)
                     .padding(24.dp),
             ) {
-                Text("Aviso não encontrado", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "Ele pode ter saído do histórico. Puxe para atualizar no início.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                Reveal {
+                    Column {
+                        Text("Aviso não encontrado", style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            "Ele pode ter saído do histórico. Puxe para atualizar no início.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
             }
             return@Scaffold
         }
@@ -110,6 +115,7 @@ fun EventDetailScreen(
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 32.dp),
         ) {
+            Reveal {
             Surface(
                 shape = CircleShape,
                 color = accent.copy(alpha = 0.12f),
@@ -133,30 +139,38 @@ fun EventDetailScreen(
                     )
                 }
             }
+            }
             Spacer(Modifier.height(18.dp))
-            Text(
-                text = event.title,
-                style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "${relativeTime(event.createdAt)} · ${fullTime(event.createdAt)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-
-            if (event.message.isNotBlank()) {
-                Spacer(Modifier.height(24.dp))
-                SectionCard {
+            Reveal(delayMillis = 45) {
+                Column {
                     Text(
-                        text = event.message,
-                        style = MaterialTheme.typography.bodyLarge,
+                        text = event.title,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "${relativeTime(event.createdAt)} · ${fullTime(event.createdAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
 
+            if (event.message.isNotBlank()) {
+                Spacer(Modifier.height(24.dp))
+                Reveal(delayMillis = 90) {
+                    SectionCard {
+                        Text(
+                            text = event.message,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
+            Reveal(delayMillis = 130) {
             SectionCard {
                 if (event.project.isNotBlank()) {
                     LabelValue("projeto", event.project)
@@ -170,8 +184,10 @@ fun EventDetailScreen(
                     if (event.readAt == null) "não lido" else "lido",
                 )
             }
+            }
 
             Spacer(Modifier.height(24.dp))
+            Reveal(delayMillis = 170) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (event.readAt == null) {
                     Button(
@@ -209,18 +225,21 @@ fun EventDetailScreen(
                     Text("Copiar")
                 }
             }
+            }
             Spacer(Modifier.height(10.dp))
-            Text(
-                text = if (attention) {
-                    "Responda no seu agente para destravar o trabalho."
-                } else {
-                    "Nada para fazer. O resultado já está no agente."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Normal,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            )
+            Reveal(delayMillis = 210) {
+                Text(
+                    text = if (attention) {
+                        "Responda no seu agente para destravar o trabalho."
+                    } else {
+                        "Nada para fazer. O resultado já está no agente."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                )
+            }
         }
     }
 }

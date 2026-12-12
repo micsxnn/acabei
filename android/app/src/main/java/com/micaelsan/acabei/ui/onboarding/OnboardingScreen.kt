@@ -22,6 +22,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.ui.components.BrandMark
+import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.components.SectionCard
 
 @Composable
@@ -82,31 +89,46 @@ fun OnboardingScreen(onScan: () -> Unit) {
                 .padding(bottom = 32.dp),
         ) {
             Spacer(Modifier.height(28.dp))
-            BrandMark(size = 84.dp)
+            Reveal {
+                BrandMark(size = 84.dp)
+            }
             Spacer(Modifier.height(20.dp))
-            Text(
-                text = "Acabei",
-                style = MaterialTheme.typography.displayLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Text(
-                text = "O fim da tarefa chega até você.",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Reveal(delayMillis = 30) {
+                Column {
+                    Text(
+                        text = "Acabei",
+                        style = MaterialTheme.typography.displayLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "O fim da tarefa chega até você.",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            Text(
-                text = "Seu agente termina, pede atenção, e o aviso aparece no celular mesmo com a tela bloqueada — tudo na sua rede local, sem conta e sem nuvem.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Reveal(delayMillis = 70) {
+                Text(
+                    text = "Seu agente termina, pede atenção, e o aviso aparece no celular mesmo com a tela bloqueada — tudo na sua rede local, sem conta e sem nuvem.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Spacer(Modifier.height(22.dp))
-            StepRow(1, "Abra o painel no Linux", "Rode acabei dashboard ou deixe o hub ligado. O QR fica no cartão “Parear o celular”.")
-            StepRow(2, "Escaneie aqui dentro", "Toque no botão e aponte para o QR. O app lê o endereço e o token sozinho.")
-            StepRow(3, "Deixe o app vivo", "Uma notificação permanente mantém a conexão. O Android pode pedir para liberar a bateria.")
+            Reveal(delayMillis = 110) {
+                StepRow(1, "Abra o painel no Linux", "Rode acabei dashboard ou deixe o hub ligado. O QR fica no cartão “Parear o celular”.")
+            }
+            Reveal(delayMillis = 145) {
+                StepRow(2, "Escaneie aqui dentro", "Toque no botão e aponte para o QR. O app lê o endereço e o token sozinho.")
+            }
+            Reveal(delayMillis = 180) {
+                StepRow(3, "Deixe o app vivo", "Uma notificação permanente mantém a conexão. O Android pode pedir para liberar a bateria.")
+            }
 
             Spacer(Modifier.height(22.dp))
+            Reveal(delayMillis = 215) {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
@@ -121,12 +143,7 @@ fun OnboardingScreen(onScan: () -> Unit) {
                             modifier = Modifier.size(54.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.QrCodeScanner,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(30.dp),
-                            )
+                            PulsingQrIcon()
                         }
                     }
                     Spacer(Modifier.width(14.dp))
@@ -182,16 +199,43 @@ fun OnboardingScreen(onScan: () -> Unit) {
                     }
                 }
             }
+            }
 
             Spacer(Modifier.height(18.dp))
-            Text(
-                text = "Acabei ${BuildConfig.VERSION_NAME} · feito para a sua rede local",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Reveal(delayMillis = 280) {
+                Text(
+                    text = "Acabei ${BuildConfig.VERSION_NAME} · feito para a sua rede local",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun PulsingQrIcon() {
+    val scale by rememberInfiniteTransition(label = "qr-pulse").animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "qr-scale",
+    )
+    Icon(
+        imageVector = Icons.Rounded.QrCodeScanner,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .size(30.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    )
 }
 
 @Composable
