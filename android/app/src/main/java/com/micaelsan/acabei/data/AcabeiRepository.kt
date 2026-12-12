@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.WebSocket
 import com.micaelsan.acabei.util.Backoff
 
@@ -35,6 +37,7 @@ class AcabeiRepository(context: Context) {
     private val eventStore = EventStore(appContext)
     private val client = AcabeiClient()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settingsMutex = Mutex()
 
     private val _settings = MutableStateFlow<AcabeiSettings?>(null)
     val settings: StateFlow<AcabeiSettings?> = _settings.asStateFlow()
@@ -140,12 +143,19 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun saveSettings(newSettings: AcabeiSettings) {
-        settingsStore.save(newSettings)
+        settingsMutex.withLock { settingsStore.save(newSettings) }
         if (!newSettings.isConfigured) {
             stopConnection()
             _connection.value = ConnectionState.Disconnected
         } else if (socket == null && connectionJob?.isActive != true) {
             connect()
+        }
+    }
+
+    suspend fun updateSettings(transform: (AcabeiSettings) -> AcabeiSettings) {
+        settingsMutex.withLock {
+            val current = settingsStore.settings.first()
+            settingsStore.save(transform(current))
         }
     }
 

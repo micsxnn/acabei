@@ -125,7 +125,7 @@ fun SettingsScreen(
 
     fun persist(transform: (AcabeiSettings) -> AcabeiSettings) {
         scope.launch {
-            repository.saveSettings(transform(repository.settings.value ?: current))
+            repository.updateSettings(transform)
         }
     }
 
