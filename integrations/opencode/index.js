@@ -58,13 +58,15 @@ export default {
     const project = ctx.location?.project?.canonical || ctx.location?.directory || null;
 
     async function postStatus(active) {
+      const sessionID = activeSession || lastSession;
+      if (!sessionID) return;
       try {
         await api('/api/agent/status', {
           method: 'POST',
           body: JSON.stringify({
             agent: AGENT,
             active,
-            sessionID: activeSession || lastSession,
+            sessionID,
             project,
           }),
         });
@@ -153,8 +155,15 @@ export default {
     async function poll() {
       if (polling) return;
       polling = true;
-      const sessionID = activeSession || lastSession;
       try {
+        if (!lastSession) {
+          try {
+            const page = await ctx.session.list({ directory: ctx.location?.directory, limit: 5 });
+            const root = (page?.data || []).find((session) => !session.parentID);
+            if (root?.id) lastSession = root.id;
+          } catch { /* tenta no próximo ciclo */ }
+        }
+        const sessionID = activeSession || lastSession;
         await postStatus(Boolean(activeSession));
         if (!sessionID) return;
 
