@@ -34,6 +34,11 @@ fun dayLabel(iso: String): String {
     }
 }
 
+fun clockTime(iso: String): String {
+    val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return ""
+    return DateTimeFormatter.ofPattern("HH:mm", ptBr).format(instant.atZone(ZoneId.systemDefault()))
+}
+
 fun fullTime(iso: String): String {
     val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return ""
     val formatter = DateTimeFormatter.ofPattern("d 'de' MMMM, HH:mm", ptBr)

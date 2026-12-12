@@ -24,6 +24,8 @@ class AcabeiService : Service() {
     private lateinit var repository: AcabeiRepository
     private var observingIncoming = false
     private var observingConnection = false
+    private var observingReplies = false
+    private var observingUpdates = false
     private val notified = LinkedHashSet<String>()
 
     override fun onCreate() {
@@ -60,6 +62,32 @@ class AcabeiService : Service() {
             observingConnection = true
             scope.launch {
                 repository.connection.collectLatest { startInForeground() }
+            }
+        }
+
+        if (!observingReplies) {
+            observingReplies = true
+            scope.launch {
+                repository.incomingReplies.collect { message ->
+                    val settings = repository.settings.value ?: return@collect
+                    NotificationHelper(this@AcabeiService).notifyReply(message, settings)
+                }
+            }
+        }
+
+        if (!observingUpdates) {
+            observingUpdates = true
+            scope.launch {
+                repository.incomingUpdates.collect { update ->
+                    val settings = repository.settings.value ?: return@collect
+                    NotificationHelper(this@AcabeiService).notifyUpdate(update, settings)
+                }
+            }
+            scope.launch {
+                while (isActive) {
+                    runCatching { repository.checkForUpdate() }
+                    delay(6 * 60 * 60 * 1000L)
+                }
             }
         }
 

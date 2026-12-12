@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
                 AcabeiService.start(this@MainActivity)
                 deepLinks.value = AcabeiDeepLink.Paired(pairing.host)
             }
+        } else if (intent?.getBooleanExtra(AcabeiIntents.EXTRA_OPEN_CHAT, false) == true) {
+            deepLinks.value = AcabeiDeepLink.Chat
         } else {
             intent?.getStringExtra(AcabeiIntents.EXTRA_EVENT_ID)?.let { eventId ->
                 deepLinks.value = AcabeiDeepLink.Event(eventId)

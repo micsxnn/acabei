@@ -1,13 +1,16 @@
 import { join } from 'node:path';
 import { loadConfig, lanAddress, writeClientConfig } from './config.js';
 import { EventStore } from './store.js';
+import { MessageStore } from './messages.js';
 import { createHub } from './server.js';
 import { notifyDesktop } from './notify.js';
 
 const config = loadConfig();
 const publicDir = join(import.meta.dirname, '..', 'public');
 const apkPath = process.env.ACABEI_APK || join(import.meta.dirname, '..', '..', 'dist', 'app-release.apk');
+const updatePath = process.env.ACABEI_UPDATE || join(import.meta.dirname, '..', 'update.json');
 const store = new EventStore(join(config.dir, 'events.json'), 500);
+const messageStore = new MessageStore(join(config.dir, 'messages.json'), 200);
 const host = lanAddress();
 const publicUrl = `http://${host}:${config.port}`;
 
@@ -18,9 +21,11 @@ const notify = config.notify
 const hub = createHub({
   config: { ...config, publicUrl, host },
   store,
+  messageStore,
   notify,
   publicDir,
   apkPath,
+  updatePath,
 });
 
 hub.server.listen(config.port, config.bind, () => {

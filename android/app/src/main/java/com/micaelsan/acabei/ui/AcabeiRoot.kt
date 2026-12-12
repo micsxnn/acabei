@@ -35,6 +35,7 @@ import com.micaelsan.acabei.ui.detail.EventDetailScreen
 import com.micaelsan.acabei.ui.home.HomeScreen
 import com.micaelsan.acabei.ui.onboarding.OnboardingScreen
 import com.micaelsan.acabei.ui.scan.ScannerScreen
+import com.micaelsan.acabei.ui.chat.ConversationScreen
 import com.micaelsan.acabei.ui.settings.SettingsScreen
 import com.micaelsan.acabei.ui.theme.AcabeiTheme
 import kotlinx.coroutines.flow.Flow
@@ -72,6 +73,7 @@ fun AcabeiRoot(
             if (settings?.isConfigured == true) {
                 AcabeiService.start(context)
                 repository.ensureConnected()
+                runCatching { repository.refresh() }
             }
         }
 
@@ -102,6 +104,11 @@ fun AcabeiRoot(
                             }
                         }
                     }
+                    is AcabeiDeepLink.Chat -> {
+                        if (navController.currentDestination?.route != Routes.CHAT) {
+                            navController.navigate(Routes.CHAT) { launchSingleTop = true }
+                        }
+                    }
                 }
             }
         }
@@ -123,6 +130,7 @@ fun AcabeiRoot(
                     repository = repository,
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onOpenEvent = { id -> navController.navigate(Routes.event(id)) },
+                    onOpenChat = { navController.navigate(Routes.CHAT) },
                 )
             }
             composable(Routes.SETTINGS) {
@@ -142,6 +150,12 @@ fun AcabeiRoot(
                     repository = repository,
                     onClose = { navController.popBackStack() },
                     onPaired = { goHomeAfterPairing() },
+                )
+            }
+            composable(Routes.CHAT) {
+                ConversationScreen(
+                    repository = repository,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(

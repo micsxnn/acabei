@@ -11,12 +11,19 @@ Uso:
   acabei --attention "preciso de uma decisão"
   acabei --title "Build" --project "acabei" --source opencode "tudo verde"
   acabei test | status | pair | dashboard | read-all | clear
+  acabei inbox [--json]              # pega mensagens do usuário (marca entregue)
+  acabei listen [--json]             # espera a próxima mensagem
+  acabei reply <id> "texto"          # responde uma mensagem
+  acabei messages                    # histórico da conversa
+  acabei say "texto"                 # manda uma mensagem ao agente
 
 Flags:
   --attention        aviso que interrompe (heads-up + vibração)
   --title <texto>    título da notificação
   --project <nome>   projeto relacionado
   --source <nome>    de onde veio (opencode, cursor, script…)
+  --agent <nome>     identifica o agente no inbox (padrão: cli)
+  --json             saída JSON no inbox/listen
   --url <url>        sobrescreve o hub (padrão: client.json)
   --token <token>    sobrescreve o token
   -h, --help         esta ajuda
@@ -43,7 +50,7 @@ function parse(argv) {
     else if (arg === '--done') flags.kind = 'done';
     else if (arg === '--json') flags.json = true;
     else if (arg === '-h' || arg === '--help') flags.help = true;
-    else if (arg === '--url' || arg === '--token' || arg === '--title' || arg === '--project' || arg === '--source') {
+    else if (arg === '--url' || arg === '--token' || arg === '--title' || arg === '--project' || arg === '--source' || arg === '--agent') {
       const value = argv[i + 1];
       if (value === undefined) throw new Error(`${arg} precisa de um valor`);
       flags[arg.slice(2)] = value;
@@ -74,10 +81,11 @@ async function call(path, options = {}, withAuth = true) {
   const response = await fetch(`${base}${path}`, {
     ...options,
     headers,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(12000),
   }).catch(() => {
     throw new Error(`não achei o hub em ${base}. Ele está rodando?`);
   });
+  if (response.status === 204) return null;
   const text = await response.text();
   let body;
   try { body = JSON.parse(text); } catch { body = { raw: text }; }
@@ -100,6 +108,42 @@ async function send(message, { title, kind = 'done' } = {}) {
   return event;
 }
 
+const agentName = flags.agent || 'cli';
+
+async function claimOne() {
+  const result = await call('/api/messages/claim', {
+    method: 'POST',
+    body: JSON.stringify({ agent: agentName }),
+  });
+  return result?.message || null;
+}
+
+async function deliver(message) {
+  await call(`/api/messages/${encodeURIComponent(message.id)}/delivered`, {
+    method: 'POST',
+    body: JSON.stringify({ agent: agentName }),
+  });
+  return { ...message, status: 'delivered' };
+}
+
+function printMessages(messages) {
+  if (flags.json) {
+    console.log(JSON.stringify({ messages }, null, 2));
+    return;
+  }
+  if (!messages.length) {
+    console.log('nenhuma mensagem nova');
+    return;
+  }
+  for (const message of messages) {
+    console.log(`id: ${message.id}`);
+    console.log(`status: ${message.status}`);
+    console.log(message.text);
+    if (message.reply) console.log(`resposta: ${message.reply.text}`);
+    console.log('---');
+  }
+}
+
 try {
   const command = positional[0];
   if (command === 'status') {
@@ -109,6 +153,48 @@ try {
     await send('Se isto chegou, o caminho até o celular está ligado.', {
       title: 'Teste do Acabei',
     });
+  } else if (command === 'inbox') {
+    const message = await claimOne();
+    if (message) {
+      const delivered = await deliver(message);
+      printMessages([delivered]);
+    } else {
+      printMessages([]);
+    }
+  } else if (command === 'listen') {
+    const deadline = Date.now() + 10 * 60 * 1000;
+    let message = null;
+    while (!message && Date.now() < deadline) {
+      message = await claimOne();
+      if (!message) await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    if (message) {
+      const delivered = await deliver(message);
+      printMessages([delivered]);
+    } else {
+      printMessages([]);
+    }
+  } else if (command === 'reply') {
+    const messageId = positional[1];
+    const replyText = positional.slice(2).join(' ').trim();
+    if (!messageId || !replyText) throw new Error('uso: acabei reply <id> "texto"');
+    const result = await call(`/api/messages/${encodeURIComponent(messageId)}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ text: replyText }),
+    });
+    console.log(`✓ resposta enviada (${result.message.id})`);
+  } else if (command === 'say') {
+    const message = positional.slice(1).join(' ').trim();
+    if (!message) throw new Error('uso: acabei say "texto"');
+    const clientId = `cli-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const result = await call('/api/messages', {
+      method: 'POST',
+      body: JSON.stringify({ clientId, text: message }),
+    });
+    console.log(`✓ mensagem na fila (${result.message.id})`);
+  } else if (command === 'messages') {
+    const result = await call('/api/messages?limit=100');
+    printMessages(result.messages || []);
   } else if (command === 'pair') {
     const pair = await call('/api/pair');
     console.log(pair.uri);

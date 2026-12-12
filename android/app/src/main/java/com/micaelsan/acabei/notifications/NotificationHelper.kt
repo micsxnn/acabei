@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -18,6 +18,8 @@ import com.micaelsan.acabei.MainActivity
 import com.micaelsan.acabei.R
 import com.micaelsan.acabei.data.AcabeiEvent
 import com.micaelsan.acabei.data.AcabeiSettings
+import com.micaelsan.acabei.data.ChatMessage
+import com.micaelsan.acabei.data.UpdateInfo
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.service.AcabeiService
 import com.micaelsan.acabei.util.AcabeiIntents
@@ -71,6 +73,56 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
+    fun notifyUpdate(update: UpdateInfo, settings: AcabeiSettings) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val notes = update.notes.joinToString("\n")
+        val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(R.drawable.ic_stat_acabei)
+            .setColor(ContextCompat.getColor(context, R.color.acabei_orange))
+            .setContentTitle("Acabei ${update.version} disponível")
+            .setContentText(update.notes.firstOrNull() ?: "Toque para baixar a nova versão.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notes))
+            .setAutoCancel(true)
+            .setContentIntent(AcabeiIntents.updatePendingIntent(context, update.url))
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSilent(!settings.sound)
+        runCatching {
+            NotificationManagerCompat.from(context).notify("update:${update.versionCode}", UPDATE_NOTIFICATION_ID, builder.build())
+        }
+    }
+
+    fun notifyReply(message: ChatMessage, settings: AcabeiSettings) {
+        val reply = message.reply ?: return
+        if (!settings.notifyReplies) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_acabei)
+            .setColor(ContextCompat.getColor(context, R.color.acabei_orange))
+            .setContentTitle("Resposta do agente")
+            .setContentText(reply.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reply.text))
+            .setAutoCancel(true)
+            .setContentIntent(AcabeiIntents.chatPendingIntent(context))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(parseTime(reply.createdAt))
+            .setShowWhen(true)
+            .setSilent(!settings.sound)
+        runCatching {
+            NotificationManagerCompat.from(context).notify("reply:${message.id}", REPLY_NOTIFICATION_ID, builder.build())
+        }
+    }
+
     fun foregroundNotification(settings: AcabeiSettings?, connected: Boolean): Notification {
         val openApp = PendingIntent.getActivity(
             context,
@@ -108,10 +160,14 @@ class NotificationHelper(private val context: Context) {
     }
 
     companion object {
-        const val CHANNEL_DONE = "done"
-        const val CHANNEL_ATTENTION = "attention"
+        const val CHANNEL_DONE = "done_v2"
+        const val CHANNEL_ATTENTION = "attention_v2"
+        const val CHANNEL_MESSAGES = "messages_v1"
+        const val CHANNEL_UPDATES = "updates_v1"
         const val CHANNEL_SERVICE = "service"
         private const val EVENT_NOTIFICATION_ID = 0
+        private const val REPLY_NOTIFICATION_ID = 0
+        private const val UPDATE_NOTIFICATION_ID = 0
 
         fun cancelEvents(context: Context, events: List<AcabeiEvent>) {
             val manager = NotificationManagerCompat.from(context)
@@ -125,10 +181,10 @@ class NotificationHelper(private val context: Context) {
         fun createChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audio = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .build()
+            fun sound(resId: Int): Uri = Uri.parse("android.resource://${context.packageName}/$resId")
 
             val done = NotificationChannel(
                 CHANNEL_DONE,
@@ -137,6 +193,7 @@ class NotificationHelper(private val context: Context) {
             ).apply {
                 description = context.getString(R.string.channel_done_desc)
                 setShowBadge(true)
+                setSound(sound(R.raw.acabei_done), audio)
             }
 
             val attention = NotificationChannel(
@@ -148,7 +205,27 @@ class NotificationHelper(private val context: Context) {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 120, 80, 180)
                 setShowBadge(true)
-                setSound(sound, audio)
+                setSound(sound(R.raw.acabei_attention), audio)
+            }
+
+            val messages = NotificationChannel(
+                CHANNEL_MESSAGES,
+                "Mensagens",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Respostas do agente à sua conversa."
+                setShowBadge(true)
+                setSound(sound(R.raw.acabei_reply), audio)
+            }
+
+            val updates = NotificationChannel(
+                CHANNEL_UPDATES,
+                "Atualizações",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Avisa quando uma versão nova do Acabei está disponível."
+                setShowBadge(true)
+                setSound(sound(R.raw.acabei_done), audio)
             }
 
             val service = NotificationChannel(
@@ -161,7 +238,10 @@ class NotificationHelper(private val context: Context) {
                 setSound(null, null)
             }
 
-            manager.createNotificationChannels(listOf(done, attention, service))
+            manager.createNotificationChannels(listOf(done, attention, messages, updates, service))
+            // canais antigos sem o chime personalizado
+            manager.deleteNotificationChannel("done")
+            manager.deleteNotificationChannel("attention")
         }
 
         private fun parseTime(iso: String): Long {

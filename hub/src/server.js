@@ -5,6 +5,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { ValidationError } from './store.js';
+import { MessageValidationError } from './messages.js';
 
 const MAX_BODY = 64 * 1024;
 const MIME = {
@@ -66,10 +67,25 @@ function readBody(req) {
   });
 }
 
-export function createHub({ config, store, notify = async () => {}, publicDir, apkPath }) {
+export function createHub({ config, store, messageStore, notify = async () => {}, publicDir, apkPath, updatePath }) {
   if (!publicDir) throw new Error('publicDir é obrigatório');
+  if (!messageStore) throw new Error('messageStore é obrigatório');
   const clients = new Set();
-  const version = config.version || '1.0.0';
+  const version = config.version || '1.1.0';
+  const features = ['events', 'messages', 'sounds', 'updates'];
+  const presence = {
+    agent: null,
+    active: false,
+    sessionID: null,
+    project: null,
+    lastSeen: null,
+  };
+  const agentState = () => ({
+    ...presence,
+    online: presence.lastSeen
+      ? Date.now() - Date.parse(presence.lastSeen) < 15_000
+      : false,
+  });
 
   const pairUri = () => {
     const base = (config.publicUrl || `http://${config.host || '127.0.0.1'}:${config.port}`).replace(/\/$/, '');
@@ -103,13 +119,34 @@ export function createHub({ config, store, notify = async () => {}, publicDir, a
     return sameToken(header.replace(/^Bearer\s+/i, ''), config.token);
   };
 
+  const bodyJson = async (req, res) => {
+    try {
+      return JSON.parse(await readBody(req));
+    } catch (error) {
+      if (error.status === 413) {
+        json(res, 413, { error: error.message });
+      } else {
+        json(res, 400, { error: 'JSON inválido' });
+      }
+      return null;
+    }
+  };
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'acabei.local'}`);
     const path = url.pathname;
 
     try {
       if (path === '/api/health') {
-        json(res, 200, { ok: true, name: 'acabei', version, events: store.count(), unread: store.unread() });
+        json(res, 200, {
+          ok: true,
+          name: 'acabei',
+          version,
+          features,
+          events: store.count(),
+          unread: store.unread(),
+          messages: messageStore.count(),
+        });
         return;
       }
 
@@ -129,10 +166,147 @@ export function createHub({ config, store, notify = async () => {}, publicDir, a
         json(res, 200, {
           events: store.list(100),
           unread: store.unread(),
+          messages: messageStore.list(100),
+          agent: agentState(),
+          features,
           clients: clients.size,
           pair: { uri: pairUri(), qrSvg: await pairQr() },
           server: { version, port: config.port },
         });
+        return;
+      }
+
+      if (path === '/api/update' && req.method === 'GET') {
+        try {
+          if (!updatePath) throw new Error('sem manifesto');
+          const manifest = JSON.parse(await readFile(updatePath, 'utf8'));
+          const base = (config.publicUrl || `http://${config.host || '127.0.0.1'}:${config.port}`).replace(/\/$/, '');
+          json(res, 200, {
+            ...manifest,
+            url: `${base}/apk`,
+          });
+        } catch {
+          json(res, 404, { error: 'nenhuma atualização publicada' });
+        }
+        return;
+      }
+
+      if (path === '/api/messages' && req.method === 'GET') {
+        const limit = Number(url.searchParams.get('limit') || 100);
+        json(res, 200, { messages: messageStore.list(limit) });
+        return;
+      }
+
+      if (path === '/api/messages' && req.method === 'POST') {
+        const payload = await bodyJson(req, res);
+        if (!payload) return;
+        let result;
+        try {
+          result = messageStore.add(payload);
+        } catch (error) {
+          if (error instanceof MessageValidationError) {
+            json(res, 422, { error: error.message });
+            return;
+          }
+          throw error;
+        }
+        if (!result.duplicate) {
+          broadcast({ type: 'message', message: result.message });
+        }
+        json(res, result.duplicate ? 200 : 201, result);
+        return;
+      }
+
+      if (path === '/api/messages/claim' && req.method === 'POST') {
+        const payload = await bodyJson(req, res);
+        if (!payload) return;
+        let result;
+        try {
+          result = messageStore.claim(payload.agent);
+        } catch (error) {
+          if (error instanceof MessageValidationError) {
+            json(res, 422, { error: error.message });
+            return;
+          }
+          throw error;
+        }
+        for (const message of result.requeued) {
+          broadcast({ type: 'message-status', id: message.id, status: 'queued', message });
+        }
+        if (!result.message) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        broadcast({ type: 'message-status', id: result.message.id, status: 'claimed', message: result.message });
+        json(res, 200, { message: result.message });
+        return;
+      }
+
+      const messageAction = path.match(/^\/api\/messages\/([^/]+)\/(delivered|reply|release)$/);
+      if (messageAction && req.method === 'POST') {
+        const messageId = decodeURIComponent(messageAction[1]);
+        const action = messageAction[2];
+        const payload = await bodyJson(req, res);
+        if (!payload) return;
+        let result;
+        try {
+          if (action === 'delivered') {
+            result = messageStore.markDelivered(messageId, payload.agent);
+          } else if (action === 'reply') {
+            result = messageStore.reply(messageId, payload.text);
+          } else {
+            result = messageStore.release(messageId, payload.agent);
+          }
+        } catch (error) {
+          if (error instanceof MessageValidationError) {
+            json(res, 422, { error: error.message });
+            return;
+          }
+          throw error;
+        }
+        if (result.error === 'not_found') {
+          json(res, 404, { error: 'mensagem não encontrada' });
+          return;
+        }
+        if (result.error === 'not_claimed' || result.error === 'not_delivered') {
+          json(res, 409, { error: result.error });
+          return;
+        }
+        if (action === 'reply') {
+          broadcast({ type: 'reply', message: result.message });
+        } else {
+          broadcast({
+            type: 'message-status',
+            id: result.message.id,
+            status: result.message.status,
+            message: result.message,
+          });
+        }
+        json(res, 200, result);
+        return;
+      }
+
+      if (path === '/api/agent/status' && req.method === 'GET') {
+        json(res, 200, agentState());
+        return;
+      }
+
+      if (path === '/api/agent/status' && req.method === 'POST') {
+        const payload = await bodyJson(req, res);
+        if (!payload) return;
+        const agent = typeof payload.agent === 'string' ? payload.agent.trim() : '';
+        if (!agent) {
+          json(res, 422, { error: 'agent é obrigatório' });
+          return;
+        }
+        presence.agent = agent.slice(0, 120);
+        presence.active = payload.active === true;
+        presence.sessionID = typeof payload.sessionID === 'string' ? payload.sessionID.slice(0, 160) : null;
+        presence.project = typeof payload.project === 'string' ? payload.project.slice(0, 200) : null;
+        presence.lastSeen = new Date().toISOString();
+        broadcast({ type: 'agent', agent: agentState() });
+        json(res, 200, agentState());
         return;
       }
 
@@ -293,7 +467,14 @@ export function createHub({ config, store, notify = async () => {}, publicDir, a
 
   wss.on('connection', (ws) => {
     clients.add(ws);
-    ws.send(JSON.stringify({ type: 'snapshot', events: store.list(100), unread: store.unread() }));
+    ws.send(JSON.stringify({
+      type: 'snapshot',
+      events: store.list(100),
+      unread: store.unread(),
+      messages: messageStore.list(100),
+      agent: agentState(),
+      features,
+    }));
     broadcast({ type: 'presence', clients: clients.size });
     ws.on('message', (raw) => {
       let message;

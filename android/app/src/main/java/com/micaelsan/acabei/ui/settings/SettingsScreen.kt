@@ -95,6 +95,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings by repository.settings.collectAsStateWithLifecycle()
     val connection by repository.connection.collectAsStateWithLifecycle()
+    val update by repository.update.collectAsStateWithLifecycle()
+    val availableUpdate = update
     val current = settings
     if (current == null) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
@@ -107,6 +109,8 @@ fun SettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     var notifyDone by rememberSaveable(current.notifyDone) { mutableStateOf(current.notifyDone) }
     var notifyAttention by rememberSaveable(current.notifyAttention) { mutableStateOf(current.notifyAttention) }
+    var notifyReplies by rememberSaveable(current.notifyReplies) { mutableStateOf(current.notifyReplies) }
+    var sound by rememberSaveable(current.sound) { mutableStateOf(current.sound) }
     var dynamicColor by rememberSaveable(current.dynamicColor) { mutableStateOf(current.dynamicColor) }
     var granted by remember { mutableStateOf(notificationsGranted(context)) }
     var cameraGranted by remember { mutableStateOf(hasCamera(context)) }
@@ -239,6 +243,24 @@ fun SettingsScreen(
                         persist { it.copy(notifyAttention = value) }
                     },
                 )
+                SettingSwitch(
+                    title = "Resposta do agente",
+                    description = "Avisa quando chega uma resposta na Conversa.",
+                    checked = notifyReplies,
+                    onCheckedChange = { value ->
+                        notifyReplies = value
+                        persist { it.copy(notifyReplies = value) }
+                    },
+                )
+                SettingSwitch(
+                    title = "Som do Acabei",
+                    description = "Usa os chimes personalizados de concluído, atenção e resposta.",
+                    checked = sound,
+                    onCheckedChange = { value ->
+                        sound = value
+                        persist { it.copy(sound = value) }
+                    },
+                )
                 if (!granted) {
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(
@@ -357,6 +379,28 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (availableUpdate != null) {
+                        Text(
+                            "Atualização ${availableUpdate.version} disponível",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.url))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        ) {
+                            Text("Baixar e instalar")
+                        }
+                    }
                     Text(
                         "Hub local, sem nuvem. O histórico fica neste celular e no seu Linux.",
                         style = MaterialTheme.typography.bodySmall,

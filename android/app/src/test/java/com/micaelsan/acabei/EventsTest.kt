@@ -4,6 +4,7 @@ import com.micaelsan.acabei.data.AcabeiEvent
 import com.micaelsan.acabei.data.EventJson
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.data.EventMerge
+import com.micaelsan.acabei.data.MessageStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -67,5 +68,32 @@ class EventsTest {
         val text = EventJson.encodeEvents(listOf(event("1")))
         val decoded = EventJson.decodeEvents(text)
         assertEquals("1", decoded.single().id)
+    }
+}
+
+
+class ChatModelTest {
+    @Test
+    fun decodes_state_with_messages_and_agent() {
+        val json = """
+            {"events":[],"features":["events","messages","sounds"],
+             "agent":{"agent":"opencode","active":true,"online":true,"project":"acabei"},
+             "messages":[{"id":"m1","clientId":"c1","text":"oi","createdAt":"2026-12-12T12:00:00Z",
+             "status":"replied","reply":{"text":"feito","createdAt":"2026-12-12T12:01:00Z"}}]}
+        """.trimIndent()
+        val state = EventJson.decodeState(json)
+        assertEquals(1, state?.messages?.size)
+        assertEquals(MessageStatus.Replied, state?.messages?.first()?.status)
+        assertEquals("feito", state?.messages?.first()?.reply?.text)
+        assertEquals(true, state?.agent?.online == true)
+        assertEquals(true, state?.features?.contains("messages") == true)
+    }
+
+    @Test
+    fun maps_wire_status() {
+        assertEquals(MessageStatus.Queued, MessageStatus.fromWire("queued"))
+        assertEquals(MessageStatus.Delivered, MessageStatus.fromWire("delivered"))
+        assertEquals(MessageStatus.Replied, MessageStatus.fromWire("replied"))
+        assertEquals(MessageStatus.Queued, MessageStatus.fromWire("desconhecido"))
     }
 }

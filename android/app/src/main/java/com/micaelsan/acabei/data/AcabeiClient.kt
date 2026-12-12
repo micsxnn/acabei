@@ -26,6 +26,41 @@ class AcabeiClient(
         }
     }
 
+    suspend fun fetchState(settings: AcabeiSettings): StateResponse = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/state").get().build()
+        http.newCall(request).execute().use { response ->
+            val body = response.requireBody()
+            EventJson.decodeState(body) ?: StateResponse()
+        }
+    }
+
+    suspend fun fetchUpdate(settings: AcabeiSettings): UpdateInfo? = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/update").get().build()
+        http.newCall(request).execute().use { response ->
+            if (response.code == 404) return@withContext null
+            val body = response.requireBody()
+            EventJson.json.decodeFromString(UpdateInfo.serializer(), body)
+        }
+    }
+
+    suspend fun sendMessage(
+        settings: AcabeiSettings,
+        clientId: String,
+        text: String,
+    ): ChatMessage = withContext(Dispatchers.IO) {
+        val payload = EventJson.json.encodeToString(
+            SendMessageRequest.serializer(),
+            SendMessageRequest(clientId = clientId, text = text),
+        )
+        val request = request(settings, "/api/messages")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = response.requireBody()
+            EventJson.json.decodeFromString(MessageResponse.serializer(), body).message
+        }
+    }
+
     suspend fun markRead(settings: AcabeiSettings, id: String) = withContext(Dispatchers.IO) {
         val request = request(settings, "/api/events/$id/read")
             .post(ByteArray(0).toRequestBody(null))

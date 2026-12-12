@@ -1,6 +1,8 @@
 package com.micaelsan.acabei.ui.home
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -19,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +43,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
@@ -67,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +86,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micaelsan.acabei.data.AcabeiEvent
 import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.data.AcabeiSettings
+import com.micaelsan.acabei.data.AgentPresence
+import com.micaelsan.acabei.data.ChatMessage
+import com.micaelsan.acabei.data.UpdateInfo
 import com.micaelsan.acabei.data.ConnectionState
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.notifications.NotificationHelper
@@ -89,6 +99,7 @@ import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.components.StatusPill
 import com.micaelsan.acabei.ui.dayLabel
 import com.micaelsan.acabei.util.AcabeiUrls
+import java.time.Instant
 import kotlinx.coroutines.launch
 
 private enum class FeedFilter(val label: String) {
@@ -108,11 +119,17 @@ fun HomeScreen(
     repository: AcabeiRepository,
     onOpenSettings: () -> Unit,
     onOpenEvent: (String) -> Unit,
+    onOpenChat: () -> Unit,
 ) {
     val context = LocalContext.current
     val events by repository.events.collectAsStateWithLifecycle()
     val connection by repository.connection.collectAsStateWithLifecycle()
     val settings by repository.settings.collectAsStateWithLifecycle()
+    val messages by repository.messages.collectAsStateWithLifecycle()
+    val agent by repository.agent.collectAsStateWithLifecycle()
+    val chatSupported by repository.chatSupported.collectAsStateWithLifecycle()
+    val chatSeenAt by repository.chatSeenAt.collectAsStateWithLifecycle()
+    val update by repository.update.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -133,6 +150,10 @@ fun HomeScreen(
     }
 
     val unread = events.count { it.readAt == null }
+    val unreadChat = messages.count { message ->
+        val createdAt = message.reply?.createdAt ?: return@count false
+        runCatching { Instant.parse(createdAt).toEpochMilli() }.getOrDefault(0) > chatSeenAt
+    }
     val filtered = when (filter) {
         FeedFilter.All -> events
         FeedFilter.Done -> events.filter { it.kind == EventKind.Done }
@@ -186,6 +207,25 @@ fun HomeScreen(
                             connection = connection,
                             settings = settings,
                         )
+                    }
+                }
+                if (chatSupported) {
+                    item(key = "chat") {
+                        Reveal(delayMillis = 70) {
+                            ChatCard(
+                                messages = messages,
+                                agent = agent,
+                                unread = unreadChat,
+                                onClick = onOpenChat,
+                            )
+                        }
+                    }
+                }
+                update?.let { available ->
+                    item(key = "update") {
+                        Reveal(delayMillis = 85) {
+                            UpdateCard(update = available)
+                        }
                     }
                 }
                 item(key = "permission") {
@@ -420,6 +460,164 @@ private fun HeroCard(
             }
             Spacer(Modifier.width(12.dp))
             ConnectionOrb(state = connection, orbSize = 112.dp)
+        }
+    }
+}
+
+@Composable
+private fun ChatCard(
+    messages: List<ChatMessage>,
+    agent: AgentPresence?,
+    unread: Int,
+    onClick: () -> Unit,
+) {
+    val last = messages.lastOrNull()
+    val preview = when {
+        last?.reply?.text != null -> "Agente: ${last.reply?.text}"
+        last != null -> "Você: ${last.text}"
+        else -> "Peça um ajuste ou tire uma dúvida no meio da tarefa."
+    }
+    val working = agent?.online == true && agent?.active == true
+    val online = agent?.online == true
+    val agentLabel = when {
+        working -> "trabalhando"
+        !online -> "sem sinal"
+        else -> "parado"
+    }
+    val shape = RoundedCornerShape(20.dp)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Conversa",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (unread > 0) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                            Text(
+                                "$unread",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        agentLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (working) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(update: UpdateInfo) {
+    val context = LocalContext.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Atualização disponível",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    "Acabei ${update.version}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                )
+                update.notes.firstOrNull()?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(update.url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                    shape = CircleShape,
+                ) {
+                    Text("Baixar e instalar")
+                }
+            }
         }
     }
 }

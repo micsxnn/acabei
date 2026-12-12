@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { EventStore } from '../src/store.js';
+import { MessageStore } from '../src/messages.js';
 import { createHub } from '../src/server.js';
 
 const run = promisify(execFile);
@@ -14,9 +15,11 @@ const TOKEN = 'cli-token';
 async function withHub(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'acabei-cli-'));
   const store = new EventStore(join(dir, 'events.json'), 500);
+  const messageStore = new MessageStore(join(dir, 'messages.json'), 200);
   const hub = createHub({
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store,
+    messageStore,
     notify: async () => {},
     publicDir: join(process.cwd(), 'public'),
   });

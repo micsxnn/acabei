@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { EventStore } from '../src/store.js';
+import { MessageStore } from '../src/messages.js';
 import { createHub } from '../src/server.js';
 
 const TOKEN = 'test-token';
@@ -12,10 +13,12 @@ const TOKEN = 'test-token';
 async function startHub(options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'acabei-hub-'));
   const store = new EventStore(join(dir, 'events.json'), 500);
+  const messageStore = new MessageStore(join(dir, 'messages.json'), 200);
   const notified = [];
   const hub = createHub({
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store,
+    messageStore,
     notify: async (event) => notified.push(event),
     publicDir: join(process.cwd(), 'public'),
     ...options,
@@ -24,7 +27,7 @@ async function startHub(options = {}) {
   const { port } = hub.server.address();
   const base = `http://127.0.0.1:${port}`;
   return {
-    hub, store, notified, base, port,
+    hub, store, messageStore, notified, base, port,
     cleanup: async () => {
       await hub.close();
       rmSync(dir, { recursive: true, force: true });
@@ -232,5 +235,120 @@ test('clear removes history and broadcasts', async () => {
     ws.close();
   } finally {
     await h.cleanup();
+  }
+});
+
+
+test('health advertises messages and sounds', async () => {
+  const h = await startHub();
+  try {
+    const health = await (await fetch(`${h.base}/api/health`)).json();
+    assert.ok(health.features.includes('messages'));
+    assert.ok(health.features.includes('sounds'));
+    assert.equal(typeof health.version, 'string');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('message thread is idempotent and goes queued -> delivered -> replied', async () => {
+  const h = await startHub();
+  try {
+    const body = { clientId: 'client-1', text: 'mude o rumo' };
+    const created = await fetch(`${h.base}/api/messages`, {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(created.status, 201);
+    const first = (await created.json()).message;
+    assert.equal(first.status, 'queued');
+
+    const again = await fetch(`${h.base}/api/messages`, {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(again.status, 200);
+    assert.equal((await again.json()).message.id, first.id);
+    assert.equal(h.messageStore.count(), 1);
+
+    const claimed = await fetch(`${h.base}/api/messages/claim`, {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ agent: 'cli' }),
+    });
+    assert.equal(claimed.status, 200);
+    assert.equal((await claimed.json()).message.status, 'claimed');
+
+    const delivered = await fetch(`${h.base}/api/messages/${first.id}/delivered`, {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ agent: 'cli' }),
+    });
+    assert.equal(delivered.status, 200);
+
+    const replied = await fetch(`${h.base}/api/messages/${first.id}/reply`, {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'feito' }),
+    });
+    assert.equal(replied.status, 200);
+    const thread = await (await fetch(`${h.base}/api/messages`, { headers: auth() })).json();
+    assert.equal(thread.messages[0].status, 'replied');
+    assert.equal(thread.messages[0].reply.text, 'feito');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('claim lease returns abandoned messages to the queue', async () => {
+  const h = await startHub();
+  try {
+    const created = h.messageStore.add({ clientId: 'lease', text: 'oi' }).message;
+    h.messageStore.claim('agent-a', 1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const again = h.messageStore.claim('agent-b', 1);
+    assert.equal(again.message.id, created.id);
+    assert.equal(again.message.claimedBy, 'agent-b');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('agent presence has online signal and status', async () => {
+  const h = await startHub();
+  try {
+    const update = await fetch(`${h.base}/api/agent/status`, {
+      method: 'POST',
+      headers: { ...auth(), 'content-type': 'application/json' },
+      body: JSON.stringify({ agent: 'opencode:s1', active: true, sessionID: 's1', project: 'acabei' }),
+    });
+    assert.equal(update.status, 200);
+    const state = await (await fetch(`${h.base}/api/agent/status`, { headers: auth() })).json();
+    assert.equal(state.active, true);
+    assert.equal(state.online, true);
+    assert.equal(state.project, 'acabei');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+
+test('update manifest is served when configured', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acabei-update-'));
+  const manifest = join(dir, 'update.json');
+  writeFileSync(manifest, JSON.stringify({ version: '9.9.9', versionCode: 99, notes: ['novo'] }));
+  const h = await startHub({ updatePath: manifest });
+  try {
+    const response = await fetch(`${h.base}/api/update`, { headers: auth() });
+    assert.equal(response.status, 200);
+    const update = await response.json();
+    assert.equal(update.version, '9.9.9');
+    assert.equal(update.versionCode, 99);
+    assert.match(update.url, /\/apk$/);
+  } finally {
+    await h.cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -46,11 +46,115 @@ data class CreateEventRequest(
 )
 
 @Serializable
+enum class MessageStatus {
+    @SerialName("queued")
+    Queued,
+
+    @SerialName("claimed")
+    Claimed,
+
+    @SerialName("delivered")
+    Delivered,
+
+    @SerialName("replied")
+    Replied,
+
+    @SerialName("sending")
+    Sending,
+
+    @SerialName("failed")
+    Failed;
+
+    companion object {
+        fun fromWire(value: String?): MessageStatus = when (value) {
+            "queued" -> Queued
+            "claimed" -> Claimed
+            "delivered" -> Delivered
+            "replied" -> Replied
+            "sending" -> Sending
+            "failed" -> Failed
+            else -> Queued
+        }
+    }
+}
+
+@Serializable
+data class ChatReply(
+    val text: String,
+    val createdAt: String,
+)
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    val clientId: String? = null,
+    val text: String,
+    val createdAt: String,
+    val status: MessageStatus = MessageStatus.Queued,
+    val reply: ChatReply? = null,
+)
+
+@Serializable
+data class AgentPresence(
+    val agent: String? = null,
+    val active: Boolean = false,
+    val online: Boolean = false,
+    val sessionID: String? = null,
+    val project: String? = null,
+    val lastSeen: String? = null,
+)
+
+@Serializable
+data class ServerInfo(
+    val version: String? = null,
+    val port: Int? = null,
+)
+
+@Serializable
+data class StateResponse(
+    val events: List<AcabeiEvent> = emptyList(),
+    val messages: List<ChatMessage> = emptyList(),
+    val agent: AgentPresence? = null,
+    val features: List<String> = emptyList(),
+    val server: ServerInfo? = null,
+)
+
+@Serializable
+data class MessagesResponse(
+    val messages: List<ChatMessage> = emptyList(),
+)
+
+@Serializable
+data class MessageResponse(
+    val message: ChatMessage,
+)
+
+@Serializable
+data class UpdateInfo(
+    val version: String,
+    val versionCode: Int,
+    val notes: List<String> = emptyList(),
+    val url: String,
+    val publishedAt: String? = null,
+)
+
+@Serializable
+data class SendMessageRequest(
+    val clientId: String,
+    val text: String,
+)
+
+@Serializable
 data class WsMessage(
     val type: String? = null,
     val events: List<AcabeiEvent> = emptyList(),
     val event: AcabeiEvent? = null,
+    val messages: List<ChatMessage> = emptyList(),
+    val message: ChatMessage? = null,
+    val agent: AgentPresence? = null,
+    val features: List<String> = emptyList(),
     val id: String? = null,
+    val status: String? = null,
     val readAt: String? = null,
 )
 
@@ -76,6 +180,14 @@ object EventJson {
 
     fun decodeEventList(text: String): List<AcabeiEvent> {
         return runCatching { json.decodeFromString<EventList>(text).events }.getOrDefault(emptyList())
+    }
+
+    fun decodeState(text: String): StateResponse? {
+        return runCatching { json.decodeFromString<StateResponse>(text) }.getOrNull()
+    }
+
+    fun decodeMessage(text: String): ChatMessage? {
+        return runCatching { json.decodeFromString<MessageResponse>(text).message }.getOrNull()
     }
 
     fun encodeCreateEvent(request: CreateEventRequest): String {

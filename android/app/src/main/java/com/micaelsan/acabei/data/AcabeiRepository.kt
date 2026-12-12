@@ -2,6 +2,7 @@ package com.micaelsan.acabei.data
 
 import android.content.Context
 import java.time.Instant
+import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.WebSocket
+import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.util.Backoff
 
 sealed interface ConnectionState {
@@ -50,6 +52,27 @@ class AcabeiRepository(context: Context) {
 
     private val _incoming = MutableSharedFlow<AcabeiEvent>(extraBufferCapacity = 16)
     val incoming = _incoming.asSharedFlow()
+
+    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+
+    private val _agent = MutableStateFlow<AgentPresence?>(null)
+    val agent: StateFlow<AgentPresence?> = _agent.asStateFlow()
+
+    private val _chatSupported = MutableStateFlow(false)
+    val chatSupported: StateFlow<Boolean> = _chatSupported.asStateFlow()
+
+    private val _chatSeenAt = MutableStateFlow(0L)
+    val chatSeenAt: StateFlow<Long> = _chatSeenAt.asStateFlow()
+
+    private val _incomingReplies = MutableSharedFlow<ChatMessage>(extraBufferCapacity = 16)
+    val incomingReplies = _incomingReplies.asSharedFlow()
+
+    private val _update = MutableStateFlow<UpdateInfo?>(null)
+    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
+
+    private val _incomingUpdates = MutableSharedFlow<UpdateInfo>(extraBufferCapacity = 4)
+    val incomingUpdates = _incomingUpdates.asSharedFlow()
 
     private var socket: WebSocket? = null
     private var connectionJob: Job? = null
@@ -136,10 +159,33 @@ class AcabeiRepository(context: Context) {
     suspend fun refresh() {
         val current = settingsStore.settings.first()
         if (!current.isConfigured) return
-        val remote = client.fetchEvents(current)
-        val merged = EventMerge.merge(_events.value, remote)
+        val state = client.fetchState(current)
+        val merged = EventMerge.merge(_events.value, state.events)
         _events.value = merged
         eventStore.save(merged)
+        _messages.value = mergeMessages(_messages.value, state.messages)
+        _agent.value = state.agent
+        _chatSupported.value = state.features.contains("messages")
+        runCatching { checkForUpdate() }
+    }
+
+    suspend fun checkForUpdate() {
+        val current = settingsStore.settings.first()
+        if (!current.isConfigured) return
+        val info = client.fetchUpdate(current)
+        if (info == null) {
+            _update.value = null
+            return
+        }
+        if (info.versionCode <= BuildConfig.VERSION_CODE) {
+            _update.value = null
+            return
+        }
+        _update.value = info
+        if (current.lastNotifiedUpdate < info.versionCode) {
+            updateSettings { it.copy(lastNotifiedUpdate = info.versionCode) }
+            _incomingUpdates.tryEmit(info)
+        }
     }
 
     suspend fun saveSettings(newSettings: AcabeiSettings) {
@@ -164,6 +210,79 @@ class AcabeiRepository(context: Context) {
         if (current.isConfigured) client.clearEvents(current)
         _events.value = emptyList()
         eventStore.save(emptyList())
+    }
+
+    suspend fun sendMessage(text: String) {
+        val current = settingsStore.settings.first()
+        if (!current.isConfigured) throw IllegalStateException("hub não configurado")
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val clientId = UUID.randomUUID().toString()
+        val optimistic = ChatMessage(
+            id = clientId,
+            clientId = clientId,
+            text = clean.take(2000),
+            createdAt = Instant.now().toString(),
+            status = MessageStatus.Sending,
+        )
+        _messages.value = (_messages.value + optimistic).sortedBy { it.createdAt }
+        try {
+            val saved = client.sendMessage(current, clientId, optimistic.text)
+            replaceOptimistic(clientId, saved)
+        } catch (error: Exception) {
+            markFailed(clientId)
+            throw error
+        }
+    }
+
+    suspend fun retryMessage(message: ChatMessage) {
+        val key = message.clientId ?: message.id
+        val current = settingsStore.settings.first()
+        if (!current.isConfigured) throw IllegalStateException("hub não configurado")
+        _messages.value = _messages.value.map {
+            if ((it.clientId ?: it.id) == key) it.copy(status = MessageStatus.Sending) else it
+        }
+        try {
+            val saved = client.sendMessage(current, key, message.text)
+            replaceOptimistic(key, saved)
+        } catch (error: Exception) {
+            markFailed(key)
+            throw error
+        }
+    }
+
+    fun markChatSeen() {
+        _chatSeenAt.value = System.currentTimeMillis()
+    }
+
+    private fun replaceOptimistic(clientId: String, saved: ChatMessage) {
+        val without = _messages.value.filterNot { (it.clientId ?: it.id) == clientId }
+        _messages.value = (without + saved).distinctBy { it.id }.sortedBy { it.createdAt }
+    }
+
+    private fun markFailed(clientId: String) {
+        _messages.value = _messages.value.map {
+            if ((it.clientId ?: it.id) == clientId) it.copy(status = MessageStatus.Failed) else it
+        }
+    }
+
+    private fun mergeMessages(current: List<ChatMessage>, incoming: List<ChatMessage>): List<ChatMessage> {
+        val incomingIds = incoming.map { it.id }.toSet()
+        val incomingClients = incoming.mapNotNull { it.clientId }.toSet()
+        val localOnly = current.filter {
+            it.status in setOf(MessageStatus.Sending, MessageStatus.Failed) &&
+                it.id !in incomingIds &&
+                (it.clientId == null || it.clientId !in incomingClients)
+        }
+        return (incoming + localOnly).distinctBy { it.id }.sortedBy { it.createdAt }
+    }
+
+    private fun upsertMessage(message: ChatMessage) {
+        val key = message.clientId
+        val without = _messages.value.filterNot {
+            it.id == message.id || (key != null && it.clientId == key)
+        }
+        _messages.value = (without + message).distinctBy { it.id }.sortedBy { it.createdAt }
     }
 
     fun markRead(id: String) {
@@ -199,6 +318,11 @@ class AcabeiRepository(context: Context) {
                 val merged = EventMerge.merge(_events.value, message.events)
                 _events.value = merged
                 scope.launch { eventStore.save(merged) }
+                _messages.value = mergeMessages(_messages.value, message.messages)
+                _agent.value = message.agent
+                if (message.features.isNotEmpty()) {
+                    _chatSupported.value = message.features.contains("messages")
+                }
             }
             "event" -> {
                 val event = message.event ?: return
@@ -220,6 +344,27 @@ class AcabeiRepository(context: Context) {
                 _events.value = updated
                 scope.launch { eventStore.save(updated) }
             }
+            "message" -> message.message?.let { upsertMessage(it) }
+            "message-status" -> {
+                val update = message.message
+                if (update != null) {
+                    upsertMessage(update)
+                } else {
+                    val id = message.id ?: return
+                    val status = MessageStatus.fromWire(message.status)
+                    _messages.value = _messages.value.map {
+                        if (it.id == id) it.copy(status = status) else it
+                    }
+                }
+            }
+            "reply" -> message.message?.let { replyMessage ->
+                val hadReply = _messages.value.firstOrNull {
+                    it.id == replyMessage.id || (replyMessage.clientId != null && it.clientId == replyMessage.clientId)
+                }?.reply != null
+                upsertMessage(replyMessage)
+                if (!hadReply && replyMessage.reply != null) _incomingReplies.tryEmit(replyMessage)
+            }
+            "agent" -> _agent.value = message.agent
             "clear" -> {
                 _events.value = emptyList()
                 scope.launch { eventStore.save(emptyList()) }

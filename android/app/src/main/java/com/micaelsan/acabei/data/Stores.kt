@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -22,8 +23,10 @@ data class AcabeiSettings(
     val deviceName: String = Build.MODEL.orEmpty(),
     val notifyDone: Boolean = true,
     val notifyAttention: Boolean = true,
+    val notifyReplies: Boolean = true,
     val dynamicColor: Boolean = false,
     val sound: Boolean = true,
+    val lastNotifiedUpdate: Int = 0,
 ) {
     val isConfigured: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 }
@@ -35,8 +38,10 @@ class SettingsStore(private val context: Context) {
         val deviceName = stringPreferencesKey("device_name")
         val notifyDone = booleanPreferencesKey("notify_done")
         val notifyAttention = booleanPreferencesKey("notify_attention")
+        val notifyReplies = booleanPreferencesKey("notify_replies")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val sound = booleanPreferencesKey("sound")
+        val lastNotifiedUpdate = intPreferencesKey("last_notified_update")
     }
 
     val settings: Flow<AcabeiSettings> = context.acabeiDataStore.data
@@ -48,8 +53,10 @@ class SettingsStore(private val context: Context) {
                 deviceName = prefs[Keys.deviceName] ?: Build.MODEL.orEmpty(),
                 notifyDone = prefs[Keys.notifyDone] ?: true,
                 notifyAttention = prefs[Keys.notifyAttention] ?: true,
+                notifyReplies = prefs[Keys.notifyReplies] ?: true,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 sound = prefs[Keys.sound] ?: true,
+                lastNotifiedUpdate = prefs[Keys.lastNotifiedUpdate] ?: 0,
             )
         }
 
@@ -60,8 +67,10 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.deviceName] = settings.deviceName
             prefs[Keys.notifyDone] = settings.notifyDone
             prefs[Keys.notifyAttention] = settings.notifyAttention
+            prefs[Keys.notifyReplies] = settings.notifyReplies
             prefs[Keys.dynamicColor] = settings.dynamicColor
             prefs[Keys.sound] = settings.sound
+            prefs[Keys.lastNotifiedUpdate] = settings.lastNotifiedUpdate
         }
     }
 }

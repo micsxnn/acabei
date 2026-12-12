@@ -10,6 +10,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val ONBOARDING = "onboarding"
     const val SCAN = "scan"
+    const val CHAT = "chat"
     const val EVENT = "event/{eventId}"
 
     fun event(id: String): String = "event/$id"
