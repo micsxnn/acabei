@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -119,6 +121,10 @@ fun ScannerScreen(
         denied = !allowed
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        granted = hasCameraPermission(context)
+    }
+
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -139,11 +145,14 @@ fun ScannerScreen(
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val oldStatus = controller?.isAppearanceLightStatusBars
         val oldNav = controller?.isAppearanceLightNavigationBars
+        val oldKeepScreenOn = view.keepScreenOn
         controller?.isAppearanceLightStatusBars = false
         controller?.isAppearanceLightNavigationBars = false
+        view.keepScreenOn = true
         onDispose {
             controller?.isAppearanceLightStatusBars = oldStatus ?: false
             controller?.isAppearanceLightNavigationBars = oldNav ?: false
+            view.keepScreenOn = oldKeepScreenOn
         }
     }
 
@@ -204,10 +213,12 @@ fun ScannerScreen(
         val executor = ContextCompat.getMainExecutor(context)
         var provider: ProcessCameraProvider? = null
         var boundCamera: Camera? = null
+        var disposed = false
 
         future.addListener(
             {
-                runCatching {
+                if (!disposed) {
+                    runCatching {
                     provider = future.get()
                     val preview = Preview.Builder().build().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
@@ -229,17 +240,18 @@ fun ScannerScreen(
                         analysis,
                     )
                     camera = boundCamera
-                }.onFailure {
-                    message = "Não consegui abrir a câmera."
+                    }.onFailure {
+                        message = "Não consegui abrir a câmera."
+                    }
                 }
             },
             executor,
         )
 
         onDispose {
+            disposed = true
             boundCamera?.cameraControl?.enableTorch(false)
             provider?.unbindAll()
-            camera = null
         }
     }
 
