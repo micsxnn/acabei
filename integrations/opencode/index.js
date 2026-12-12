@@ -174,8 +174,11 @@ export default {
         const message = claimed?.message;
         if (!message) return;
 
+        const quote = message.quote?.text
+          ? `\n[Em resposta a: "${message.quote.text}"]\n`
+          : '';
         const prompt =
-          `[Mensagem do dono pelo app Acabei — id ${message.id}]\n${message.text}\n\n` +
+          `[Mensagem do dono pelo app Acabei — id ${message.id}]\n${quote}${message.text}\n\n` +
           `Responda ao dono usando a ferramenta acabei_reply com messageId "${message.id}" ` +
           `antes de continuar a tarefa.`;
 

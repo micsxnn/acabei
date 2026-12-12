@@ -47,10 +47,11 @@ class AcabeiClient(
         settings: AcabeiSettings,
         clientId: String,
         text: String,
+        quote: ChatQuote? = null,
     ): ChatMessage = withContext(Dispatchers.IO) {
         val payload = EventJson.json.encodeToString(
             SendMessageRequest.serializer(),
-            SendMessageRequest(clientId = clientId, text = text),
+            SendMessageRequest(clientId = clientId, text = text, quote = quote),
         )
         val request = request(settings, "/api/messages")
             .post(payload.toRequestBody(jsonMediaType))
@@ -59,6 +60,11 @@ class AcabeiClient(
             val body = response.requireBody()
             EventJson.json.decodeFromString(MessageResponse.serializer(), body).message
         }
+    }
+
+    suspend fun clearMessages(settings: AcabeiSettings) = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/messages").delete().build()
+        http.newCall(request).execute().use { response -> response.requireSuccess() }
     }
 
     suspend fun markRead(settings: AcabeiSettings, id: String) = withContext(Dispatchers.IO) {

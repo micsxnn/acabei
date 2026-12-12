@@ -76,3 +76,21 @@ test('validation and limit are enforced', () => {
     cleanup();
   }
 });
+
+
+test('message store keeps a quote and clears the thread', () => {
+  const { store, cleanup } = tempStore();
+  try {
+    const created = store.add({
+      clientId: 'q',
+      text: 'faça diferente',
+      quote: { id: 'm0', text: 'vou ajustar o layout' },
+    }).message;
+    assert.equal(created.quote.text, 'vou ajustar o layout');
+    assert.equal(store.list()[0].quote.id, 'm0');
+    assert.equal(store.clear(), 1);
+    assert.equal(store.count(), 0);
+  } finally {
+    cleanup();
+  }
+});

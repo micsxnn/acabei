@@ -212,7 +212,7 @@ class AcabeiRepository(context: Context) {
         eventStore.save(emptyList())
     }
 
-    suspend fun sendMessage(text: String) {
+    suspend fun sendMessage(text: String, quote: ChatQuote? = null) {
         val current = settingsStore.settings.first()
         if (!current.isConfigured) throw IllegalStateException("hub não configurado")
         val clean = text.trim()
@@ -222,12 +222,13 @@ class AcabeiRepository(context: Context) {
             id = clientId,
             clientId = clientId,
             text = clean.take(2000),
+            quote = quote?.let { ChatQuote(id = it.id, text = it.text.take(300)) },
             createdAt = Instant.now().toString(),
             status = MessageStatus.Sending,
         )
         _messages.value = (_messages.value + optimistic).sortedBy { it.createdAt }
         try {
-            val saved = client.sendMessage(current, clientId, optimistic.text)
+            val saved = client.sendMessage(current, clientId, optimistic.text, optimistic.quote)
             replaceOptimistic(clientId, saved)
         } catch (error: Exception) {
             markFailed(clientId)
@@ -243,12 +244,19 @@ class AcabeiRepository(context: Context) {
             if ((it.clientId ?: it.id) == key) it.copy(status = MessageStatus.Sending) else it
         }
         try {
-            val saved = client.sendMessage(current, key, message.text)
+            val saved = client.sendMessage(current, key, message.text, message.quote)
             replaceOptimistic(key, saved)
         } catch (error: Exception) {
             markFailed(key)
             throw error
         }
+    }
+
+    suspend fun clearConversation() {
+        val current = settingsStore.settings.first()
+        if (current.isConfigured) client.clearMessages(current)
+        _messages.value = emptyList()
+        _chatSeenAt.value = System.currentTimeMillis()
     }
 
     fun markChatSeen() {
@@ -365,6 +373,9 @@ class AcabeiRepository(context: Context) {
                 if (!hadReply && replyMessage.reply != null) _incomingReplies.tryEmit(replyMessage)
             }
             "agent" -> _agent.value = message.agent
+            "messages-cleared" -> {
+                _messages.value = emptyList()
+            }
             "clear" -> {
                 _events.value = emptyList()
                 scope.launch { eventStore.save(emptyList()) }

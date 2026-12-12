@@ -15,6 +15,7 @@ Uso:
   acabei listen [--json]             # espera a próxima mensagem
   acabei reply <id> "texto"          # responde uma mensagem
   acabei messages                    # histórico da conversa
+  acabei clear-chat                  # apaga a conversa
   acabei say "texto"                 # manda uma mensagem ao agente
 
 Flags:
@@ -138,6 +139,7 @@ function printMessages(messages) {
   for (const message of messages) {
     console.log(`id: ${message.id}`);
     console.log(`status: ${message.status}`);
+    if (message.quote?.text) console.log(`em resposta a: ${message.quote.text}`);
     console.log(message.text);
     if (message.reply) console.log(`resposta: ${message.reply.text}`);
     console.log('---');
@@ -192,6 +194,9 @@ try {
       body: JSON.stringify({ clientId, text: message }),
     });
     console.log(`✓ mensagem na fila (${result.message.id})`);
+  } else if (command === 'clear-chat') {
+    const result = await call('/api/messages', { method: 'DELETE' });
+    console.log(`✓ conversa apagada (${result.changed} mensagens)`);
   } else if (command === 'messages') {
     const result = await call('/api/messages?limit=100');
     printMessages(result.messages || []);

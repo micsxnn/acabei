@@ -95,6 +95,7 @@ server.tool(
           messages: messages.map((m) => ({
             id: m.id,
             text: m.text,
+            quote: m.quote?.text || null,
             createdAt: m.createdAt,
           })),
           instruction: 'Responda cada mensagem com acabei_reply e ajuste a tarefa.',

@@ -352,3 +352,22 @@ test('update manifest is served when configured', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('clear conversation broadcasts messages-cleared', async () => {
+  const h = await startHub();
+  try {
+    h.messageStore.add({ clientId: 'clear-1', text: 'some' });
+    const ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws?token=${TOKEN}`);
+    await waitFor(ws, 'snapshot');
+    const cleared = waitFor(ws, 'messages-cleared');
+    const response = await fetch(`${h.base}/api/messages`, { method: 'DELETE', headers: auth() });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).changed, 1);
+    assert.equal(h.messageStore.count(), 0);
+    await cleared;
+    ws.close();
+  } finally {
+    await h.cleanup();
+  }
+});

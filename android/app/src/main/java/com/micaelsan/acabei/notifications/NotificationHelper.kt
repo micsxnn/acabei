@@ -169,6 +169,11 @@ class NotificationHelper(private val context: Context) {
         private const val REPLY_NOTIFICATION_ID = 0
         private const val UPDATE_NOTIFICATION_ID = 0
 
+        fun cancelReplies(context: Context, messages: List<ChatMessage>) {
+            val manager = NotificationManagerCompat.from(context)
+            messages.forEach { message -> manager.cancel("reply:${message.id}", REPLY_NOTIFICATION_ID) }
+        }
+
         fun cancelEvents(context: Context, events: List<AcabeiEvent>) {
             val manager = NotificationManagerCompat.from(context)
             events.forEach { event ->

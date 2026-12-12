@@ -197,6 +197,13 @@ export function createHub({ config, store, messageStore, notify = async () => {}
         return;
       }
 
+      if (path === '/api/messages' && req.method === 'DELETE') {
+        const changed = messageStore.clear();
+        broadcast({ type: 'messages-cleared' });
+        json(res, 200, { changed });
+        return;
+      }
+
       if (path === '/api/messages' && req.method === 'POST') {
         const payload = await bodyJson(req, res);
         if (!payload) return;

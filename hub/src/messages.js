@@ -63,10 +63,17 @@ export class MessageStore {
     const existing = this.messages.find((m) => m.clientId === clientId);
     if (existing) return { message: { ...existing }, duplicate: true };
 
+    const quote = input.quote && typeof input.quote === 'object'
+      ? {
+          id: typeof input.quote.id === 'string' ? input.quote.id.slice(0, 120) : null,
+          text: text(input.quote.text, 'quote', 300, { required: true }),
+        }
+      : null;
     const message = {
       id: randomUUID(),
       clientId,
       text: text(input.text, 'text', LIMITS.text, { required: true }),
+      quote,
       createdAt: new Date().toISOString(),
       status: 'queued',
       claimedBy: null,
@@ -170,5 +177,12 @@ export class MessageStore {
 
   count() {
     return this.messages.length;
+  }
+
+  clear() {
+    const changed = this.messages.length;
+    this.messages = [];
+    if (changed) this.#save();
+    return changed;
   }
 }

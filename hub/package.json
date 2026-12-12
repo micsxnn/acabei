@@ -1,6 +1,6 @@
 {
   "name": "acabei-hub",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "Hub local do Acabei: recebe avisos de agentes e entrega no Android e no desktop.",

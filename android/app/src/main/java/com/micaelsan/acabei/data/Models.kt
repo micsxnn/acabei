@@ -85,10 +85,17 @@ data class ChatReply(
 )
 
 @Serializable
+data class ChatQuote(
+    val id: String? = null,
+    val text: String,
+)
+
+@Serializable
 data class ChatMessage(
     val id: String,
     val clientId: String? = null,
     val text: String,
+    val quote: ChatQuote? = null,
     val createdAt: String,
     val status: MessageStatus = MessageStatus.Queued,
     val reply: ChatReply? = null,
@@ -142,6 +149,7 @@ data class UpdateInfo(
 data class SendMessageRequest(
     val clientId: String,
     val text: String,
+    val quote: ChatQuote? = null,
 )
 
 @Serializable

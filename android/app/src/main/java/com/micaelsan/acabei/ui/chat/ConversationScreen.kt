@@ -1,8 +1,11 @@
 package com.micaelsan.acabei.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -12,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,8 +43,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Reply
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +65,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,20 +74,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.data.AgentPresence
 import com.micaelsan.acabei.data.ChatMessage
+import com.micaelsan.acabei.data.ChatQuote
 import com.micaelsan.acabei.data.MessageStatus
 import com.micaelsan.acabei.ui.clockTime
+import com.micaelsan.acabei.notifications.NotificationHelper
 import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.dayLabel
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,6 +112,9 @@ fun ConversationScreen(
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     var text by rememberSaveable { mutableStateOf("") }
+    var quote by remember { mutableStateOf<ChatQuote?>(null) }
+    var showClearDialog by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(messages) {
         repository.markChatSeen()
@@ -109,7 +129,8 @@ fun ConversationScreen(
         if (clean.isEmpty()) return
         text = ""
         scope.launch {
-            runCatching { repository.sendMessage(clean) }
+            runCatching { repository.sendMessage(clean, quote) }
+                .onSuccess { quote = null }
                 .onFailure { snackbar.showSnackbar("Não consegui enviar. O hub está no ar?") }
         }
     }
@@ -138,7 +159,13 @@ fun ConversationScreen(
                 },
                 actions = {
                     AgentPill(agent)
-                    Spacer(Modifier.width(10.dp))
+                    IconButton(
+                        onClick = { showClearDialog = true },
+                        enabled = messages.isNotEmpty(),
+                    ) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Limpar conversa")
+                    }
+                    Spacer(Modifier.width(4.dp))
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
@@ -148,12 +175,60 @@ fun ConversationScreen(
         },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .imePadding()
                         .navigationBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    AnimatedVisibility(
+                        visible = quote != null,
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        quote?.let { currentQuote ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Reply,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "Respondendo ao agente",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            currentQuote.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(onClick = { quote = null }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Cancelar resposta")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -171,7 +246,9 @@ fun ConversationScreen(
                         shape = RoundedCornerShape(24.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { send() }),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focusRequester),
                     )
                     Surface(
                         shape = CircleShape,
@@ -196,6 +273,7 @@ fun ConversationScreen(
                             )
                         }
                     }
+                }
                 }
             }
         },
@@ -312,11 +390,46 @@ fun ConversationScreen(
                         },
                     )
                     message.reply?.let { reply ->
-                        AgentBubble(text = reply.text, time = reply.createdAt)
+                        SwipeToReply(
+                            onReply = {
+                                quote = ChatQuote(id = message.id, text = reply.text.take(300))
+                                focusRequester.requestFocus()
+                            },
+                        ) {
+                            AgentBubble(text = reply.text, time = reply.createdAt)
+                        }
                     }
                 }
             }
             item { Spacer(Modifier.height(8.dp)) }
+        }
+
+        if (showClearDialog) {
+            AlertDialog(
+                onDismissRequest = { showClearDialog = false },
+                title = { Text("Limpar conversa?") },
+                text = { Text("Apaga o histórico da conversa no app e no hub. Os avisos do mural não são afetados.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearDialog = false
+                            val toCancel = messages
+                            scope.launch {
+                                runCatching { repository.clearConversation() }
+                                    .onSuccess {
+                                        NotificationHelper.cancelReplies(context, toCancel)
+                                        quote = null
+                                        snackbar.showSnackbar("Conversa limpa.")
+                                    }
+                                    .onFailure { snackbar.showSnackbar("O hub não respondeu; nada foi apagado.") }
+                            }
+                        },
+                    ) { Text("Limpar") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearDialog = false }) { Text("Cancelar") }
+                },
+            )
         }
     }
 }
@@ -402,12 +515,36 @@ private fun MessageBubble(message: ChatMessage, onRetry: () -> Unit) {
                 color = bubbleColor,
                 modifier = Modifier.widthIn(max = 320.dp),
             ) {
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = textColor,
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
-                )
+                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                    message.quote?.text?.let { quoted ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = textColor.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                Text(
+                                    "em resposta ao agente",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = textColor.copy(alpha = 0.7f),
+                                )
+                                Text(
+                                    quoted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = textColor.copy(alpha = 0.9f),
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = textColor,
+                    )
+                }
             }
             Row(
                 modifier = Modifier.padding(top = 4.dp, end = 4.dp),
@@ -441,6 +578,75 @@ private fun MessageBubble(message: ChatMessage, onRetry: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SwipeToReply(
+    onReply: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var drag by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val settle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val threshold = 52.dp
+    val maxDistance = 90.dp
+    val thresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { threshold.toPx() }
+    val maxPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxDistance.toPx() }
+    val offset = if (dragging) drag else settle.value
+    val reveal = (offset / thresholdPx).coerceIn(0f, 1f)
+
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(start = 10.dp)
+                .graphicsLayer { alpha = reveal },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.Reply,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = offset }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            drag = 0f
+                        },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            drag = (drag + amount).coerceIn(0f, maxPx)
+                        },
+                        onDragEnd = {
+                            val shouldReply = drag >= thresholdPx
+                            dragging = false
+                            val start = drag
+                            drag = 0f
+                            scope.launch {
+                                settle.snapTo(start)
+                                settle.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f))
+                            }
+                            if (shouldReply) onReply()
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            drag = 0f
+                            scope.launch { settle.snapTo(0f) }
+                        },
+                    )
+                },
+        ) {
+            content()
         }
     }
 }
