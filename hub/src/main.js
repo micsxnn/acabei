@@ -6,6 +6,7 @@ import { notifyDesktop } from './notify.js';
 
 const config = loadConfig();
 const publicDir = join(import.meta.dirname, '..', 'public');
+const apkPath = process.env.ACABEI_APK || join(import.meta.dirname, '..', '..', 'dist', 'app-release.apk');
 const store = new EventStore(join(config.dir, 'events.json'), 500);
 const host = lanAddress();
 const publicUrl = `http://${host}:${config.port}`;
@@ -19,6 +20,7 @@ const hub = createHub({
   store,
   notify,
   publicDir,
+  apkPath,
 });
 
 hub.server.listen(config.port, config.bind, () => {

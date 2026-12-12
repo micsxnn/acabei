@@ -66,7 +66,7 @@ function readBody(req) {
   });
 }
 
-export function createHub({ config, store, notify = async () => {}, publicDir }) {
+export function createHub({ config, store, notify = async () => {}, publicDir, apkPath }) {
   if (!publicDir) throw new Error('publicDir é obrigatório');
   const clients = new Set();
   const version = config.version || '1.0.0';
@@ -110,6 +110,11 @@ export function createHub({ config, store, notify = async () => {}, publicDir })
     try {
       if (path === '/api/health') {
         json(res, 200, { ok: true, name: 'acabei', version, events: store.count(), unread: store.unread() });
+        return;
+      }
+
+      if (path === '/apk') {
+        await serveApk(res);
         return;
       }
 
@@ -210,6 +215,25 @@ export function createHub({ config, store, notify = async () => {}, publicDir })
       else res.end();
     }
   });
+
+  async function serveApk(res) {
+    let data;
+    try {
+      if (!apkPath) throw new Error('APK não configurado');
+      data = await readFile(apkPath);
+    } catch {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('APK ainda não disponível neste hub.');
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': 'application/vnd.android.package-archive',
+      'content-length': data.length,
+      'content-disposition': 'attachment; filename="acabei.apk"',
+      'cache-control': 'no-store',
+    });
+    res.end(data);
+  }
 
   async function serveStatic(req, res, path) {
     let file;

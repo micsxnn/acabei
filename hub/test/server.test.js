@@ -9,7 +9,7 @@ import { createHub } from '../src/server.js';
 
 const TOKEN = 'test-token';
 
-async function startHub() {
+async function startHub(options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'acabei-hub-'));
   const store = new EventStore(join(dir, 'events.json'), 500);
   const notified = [];
@@ -18,6 +18,7 @@ async function startHub() {
     store,
     notify: async (event) => notified.push(event),
     publicDir: join(process.cwd(), 'public'),
+    ...options,
   });
   await new Promise((resolve) => hub.server.listen(0, '127.0.0.1', resolve));
   const { port } = hub.server.address();
@@ -192,5 +193,22 @@ test('state endpoint includes events, clients and pairing', async () => {
     assert.match(state.pair.uri, /^acabei:\/\/pair/);
   } finally {
     await h.cleanup();
+  }
+});
+
+
+test('serves the APK for phone install over the LAN', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acabei-apk-'));
+  const apk = join(dir, 'acabei.apk');
+  writeFileSync(apk, Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  const h = await startHub({ apkPath: apk });
+  try {
+    const response = await fetch(`${h.base}/apk`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /android|octet-stream/);
+    assert.equal((await response.arrayBuffer()).byteLength, 4);
+  } finally {
+    await h.cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
