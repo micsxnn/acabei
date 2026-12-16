@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -27,7 +26,7 @@ data class AcabeiSettings(
     val notifyReplies: Boolean = true,
     val dynamicColor: Boolean = false,
     val sound: Boolean = true,
-    val lastNotifiedUpdate: Int = 0,
+    val lastNotifiedVersion: String = "",
 ) {
     val isConfigured: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 }
@@ -43,7 +42,7 @@ class SettingsStore(private val context: Context) {
         val notifyReplies = booleanPreferencesKey("notify_replies")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val sound = booleanPreferencesKey("sound")
-        val lastNotifiedUpdate = intPreferencesKey("last_notified_update")
+        val lastNotifiedVersion = stringPreferencesKey("last_notified_version")
     }
 
     val settings: Flow<AcabeiSettings> = context.acabeiDataStore.data
@@ -59,7 +58,7 @@ class SettingsStore(private val context: Context) {
                 notifyReplies = prefs[Keys.notifyReplies] ?: true,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 sound = prefs[Keys.sound] ?: true,
-                lastNotifiedUpdate = prefs[Keys.lastNotifiedUpdate] ?: 0,
+                lastNotifiedVersion = prefs[Keys.lastNotifiedVersion].orEmpty(),
             )
         }
 
@@ -74,7 +73,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.notifyReplies] = settings.notifyReplies
             prefs[Keys.dynamicColor] = settings.dynamicColor
             prefs[Keys.sound] = settings.sound
-            prefs[Keys.lastNotifiedUpdate] = settings.lastNotifiedUpdate
+            prefs[Keys.lastNotifiedVersion] = settings.lastNotifiedVersion
         }
     }
 }
@@ -89,6 +88,23 @@ class EventStore(private val context: Context) {
     suspend fun save(events: List<AcabeiEvent>) {
         context.acabeiDataStore.edit { prefs ->
             prefs[key] = EventJson.encodeEvents(events)
+        }
+    }
+}
+
+// última atualização conhecida — o card sobrevive a reinício do app
+// mesmo sem conexão nenhuma no momento
+class UpdateStore(private val context: Context) {
+    private val key = stringPreferencesKey("update_json")
+
+    val update: Flow<UpdateInfo?> = context.acabeiDataStore.data
+        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+        .map { prefs -> EventJson.decodeUpdate(prefs[key]) }
+
+    suspend fun save(update: UpdateInfo?) {
+        context.acabeiDataStore.edit { prefs ->
+            if (update == null) prefs.remove(key)
+            else prefs[key] = EventJson.json.encodeToString(UpdateInfo.serializer(), update)
         }
     }
 }

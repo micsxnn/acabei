@@ -43,6 +43,21 @@ class AcabeiClient(
         }
     }
 
+    // release mais recente direto do GitHub: só precisa de internet, sem o hub
+    suspend fun fetchGithubRelease(): UpdateInfo? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/micsxnn/acabei/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "acabei-android")
+            .get()
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@withContext null
+            val release = EventJson.json.decodeFromString(GithubRelease.serializer(), response.requireBody())
+            UpdateCheck.toUpdateInfo(release)
+        }
+    }
+
     suspend fun sendMessage(
         settings: AcabeiSettings,
         clientId: String,

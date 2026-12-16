@@ -38,6 +38,7 @@ class AcabeiRepository(context: Context) {
     private val appContext = context.applicationContext
     private val settingsStore = SettingsStore(appContext)
     private val eventStore = EventStore(appContext)
+    private val updateStore = UpdateStore(appContext)
     private val client = AcabeiClient()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val settingsMutex = Mutex()
@@ -87,6 +88,8 @@ class AcabeiRepository(context: Context) {
     @Volatile private var ipv6Url: String? = null
     // memória de falha por endpoint: tenta primeiro o que não falhou recentemente
     private val recentFailures = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    // última vez que consultamos o GitHub (sem token são 60/hora)
+    @Volatile private var lastGithubCheckAt = 0L
 
     private fun hubPort(url: String): Int =
         runCatching { java.net.URI(url).port }.getOrNull()?.takeIf { it > 0 } ?: 4747
@@ -107,6 +110,17 @@ class AcabeiRepository(context: Context) {
     }
 
     init {
+        // atualização conhecida sobrevive ao reinício do app: o card aparece
+        // mesmo sem conexão nenhuma, e some se for da versão já instalada
+        scope.launch {
+            val persisted = updateStore.update.first()
+            if (persisted == null) return@launch
+            if (UpdateCheck.isVersionNewer(persisted.version, BuildConfig.VERSION_NAME)) {
+                _update.value = persisted
+            } else {
+                updateStore.save(null)
+            }
+        }
         scope.launch {
             settingsStore.settings.collect { _settings.value = it }
         }
@@ -224,6 +238,7 @@ class AcabeiRepository(context: Context) {
 
     companion object {
         private const val OPEN_TIMEOUT_MS = 10_000L
+        private const val GITHUB_CHECK_MIN_INTERVAL_MS = 60 * 60 * 1000L
     }
 
     fun disconnect() {
@@ -253,20 +268,37 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun checkForUpdate() {
-        val current = resolvedSettings()
-        if (!current.isConfigured) return
-        val info = client.fetchUpdate(current)
-        if (info == null) {
-            _update.value = null
+        // GitHub direto: só precisa de internet, dispensa o hub e o pareamento.
+        // Sem token o GitHub aceita 60 consultas/hora — não mais que uma por hora aqui.
+        val now = System.currentTimeMillis()
+        val fromGithub = if (now - lastGithubCheckAt >= GITHUB_CHECK_MIN_INTERVAL_MS) {
+            lastGithubCheckAt = now
+            runCatching { client.fetchGithubRelease() }.getOrNull()
+        } else {
+            null
+        }
+        if (fromGithub != null) {
+            applyUpdate(fromGithub)
             return
         }
-        if (info.versionCode <= BuildConfig.VERSION_CODE) {
+        // sem internet? o hub ainda pode saber de versão nova (update.json local)
+        val current = resolvedSettings()
+        if (!current.isConfigured) return
+        val fromHub = runCatching { client.fetchUpdate(current) }.getOrNull() ?: return
+        applyUpdate(fromHub)
+    }
+
+    private suspend fun applyUpdate(info: UpdateInfo) {
+        if (!UpdateCheck.isVersionNewer(info.version, BuildConfig.VERSION_NAME)) {
             _update.value = null
+            updateStore.save(null)
             return
         }
         _update.value = info
-        if (current.lastNotifiedUpdate < info.versionCode) {
-            updateSettings { it.copy(lastNotifiedUpdate = info.versionCode) }
+        updateStore.save(info)
+        val current = settingsStore.settings.first()
+        if (current.lastNotifiedVersion != info.version) {
+            updateSettings { it.copy(lastNotifiedVersion = info.version) }
             _incomingUpdates.tryEmit(info)
         }
     }

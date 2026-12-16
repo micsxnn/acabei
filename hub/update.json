@@ -1,10 +1,10 @@
 {
-  "version": "1.2.0",
-  "versionCode": 9,
-  "publishedAt": "2026-12-16T03:00:00.000Z",
+  "version": "1.2.1",
+  "versionCode": 10,
+  "publishedAt": "2026-12-16T04:10:00.000Z",
   "notes": [
-    "Aviso chega em qualquer rede: o roteador de casa abre o caminho via UPnP, sem serviço de terceiros",
-    "O app tenta rede local, endereço público e IPv6 — e mostra se está conectado de dentro ou de fora",
-    "QR de pareamento já leva o acesso de fora; o app atualiza o endereço público sozinho quando muda"
+    "Card de atualização não depende mais do hub: o app confere a release mais recente direto no GitHub",
+    "A última atualização conhecida fica salva — o card aparece mesmo offline, depois de reiniciar o app",
+    "Comparação de versão pelo nome (1.10.0 > 1.9.0), sem depender do versionCode do hub"
   ]
 }

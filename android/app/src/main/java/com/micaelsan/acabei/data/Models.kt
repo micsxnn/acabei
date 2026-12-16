@@ -158,6 +158,25 @@ data class UpdateInfo(
 )
 
 @Serializable
+data class GithubAsset(
+    val name: String? = null,
+    @SerialName("browser_download_url")
+    val browserDownloadUrl: String? = null,
+)
+
+@Serializable
+data class GithubRelease(
+    @SerialName("tag_name")
+    val tagName: String? = null,
+    @SerialName("html_url")
+    val htmlUrl: String? = null,
+    @SerialName("published_at")
+    val publishedAt: String? = null,
+    val body: String? = null,
+    val assets: List<GithubAsset> = emptyList(),
+)
+
+@Serializable
 data class SendMessageRequest(
     val clientId: String,
     val text: String,
@@ -193,6 +212,11 @@ object EventJson {
 
     fun encodeEvents(events: List<AcabeiEvent>): String {
         return json.encodeToString(EventList.serializer(), EventList(events))
+    }
+
+    fun decodeUpdate(text: String?): UpdateInfo? {
+        if (text.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString(UpdateInfo.serializer(), text) }.getOrNull()
     }
 
     fun decodeWsMessage(text: String): WsMessage? {
