@@ -1,9 +1,10 @@
 {
-  "version": "1.2.2",
-  "versionCode": 11,
-  "publishedAt": "2026-12-16T05:20:00.000Z",
+  "version": "1.2.3",
+  "versionCode": 12,
+  "publishedAt": "2026-12-16T04:14:09.000Z",
   "notes": [
-    "Pareamento por foto: no scanner dá pra escolher uma imagem da galeria com o QR (captura de tela, print encaminhado…)",
-    "Sem permissão de câmera também funciona — a foto entra no lugar da câmera"
+    "O aviso de atualização agora aparece de verdade sem o hub: a checagem roda ao abrir o app, mesmo sem pareamento",
+    "Falha de rede não trava mais a checagem por uma hora — tenta de novo em poucos minutos",
+    "O card de atualização também aparece na tela de pareamento"
   ]
 }

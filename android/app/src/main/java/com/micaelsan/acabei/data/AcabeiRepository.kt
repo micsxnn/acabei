@@ -88,8 +88,10 @@ class AcabeiRepository(context: Context) {
     @Volatile private var ipv6Url: String? = null
     // memória de falha por endpoint: tenta primeiro o que não falhou recentemente
     private val recentFailures = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    // última vez que consultamos o GitHub (sem token são 60/hora)
-    @Volatile private var lastGithubCheckAt = 0L
+    // última consulta ao GitHub que deu certo (sem token são 60/hora) e
+    // última tentativa: falha não pode travar a checagem por uma hora
+    @Volatile private var lastGithubSuccessAt = 0L
+    @Volatile private var lastGithubAttemptAt = 0L
 
     private fun hubPort(url: String): Int =
         runCatching { java.net.URI(url).port }.getOrNull()?.takeIf { it > 0 } ?: 4747
@@ -124,6 +126,9 @@ class AcabeiRepository(context: Context) {
         scope.launch {
             settingsStore.settings.collect { _settings.value = it }
         }
+        // checagem de atualização roda na abertura do app, pareado ou não:
+        // ela só precisa de internet, não do hub nem do serviço em segundo plano
+        scope.launch { runCatching { checkForUpdate() } }
         scope.launch {
             settingsStore.settings
                 .map { it.serverUrl to it.token }
@@ -239,6 +244,7 @@ class AcabeiRepository(context: Context) {
     companion object {
         private const val OPEN_TIMEOUT_MS = 10_000L
         private const val GITHUB_CHECK_MIN_INTERVAL_MS = 60 * 60 * 1000L
+        private const val GITHUB_RETRY_MIN_INTERVAL_MS = 5 * 60 * 1000L
     }
 
     fun disconnect() {
@@ -254,6 +260,9 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun refresh() {
+        // atualização primeiro: ela não depende do hub, então nem a falta de
+        // pareamento nem um hub fora do ar podem impedir a checagem
+        runCatching { checkForUpdate() }
         val current = resolvedSettings()
         if (!current.isConfigured) return
         val state = client.fetchState(current)
@@ -264,16 +273,19 @@ class AcabeiRepository(context: Context) {
         _agent.value = state.agent
         _chatSupported.value = state.features.contains("messages")
         state.remote?.let { applyRemoteInfo(it) }
-        runCatching { checkForUpdate() }
     }
 
     suspend fun checkForUpdate() {
         // GitHub direto: só precisa de internet, dispensa o hub e o pareamento.
         // Sem token o GitHub aceita 60 consultas/hora — não mais que uma por hora aqui.
         val now = System.currentTimeMillis()
-        val fromGithub = if (now - lastGithubCheckAt >= GITHUB_CHECK_MIN_INTERVAL_MS) {
-            lastGithubCheckAt = now
+        val mayQueryGithub =
+            now - lastGithubSuccessAt >= GITHUB_CHECK_MIN_INTERVAL_MS &&
+                now - lastGithubAttemptAt >= GITHUB_RETRY_MIN_INTERVAL_MS
+        val fromGithub = if (mayQueryGithub) {
+            lastGithubAttemptAt = now
             runCatching { client.fetchGithubRelease() }.getOrNull()
+                .also { if (it != null) lastGithubSuccessAt = now }
         } else {
             null
         }

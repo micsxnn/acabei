@@ -52,14 +52,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.micaelsan.acabei.BuildConfig
+import com.micaelsan.acabei.data.AcabeiRepository
 import com.micaelsan.acabei.ui.components.BrandMark
+import com.micaelsan.acabei.ui.home.UpdateCard
 import com.micaelsan.acabei.ui.components.Reveal
 import com.micaelsan.acabei.ui.components.SectionCard
 
 @Composable
-fun OnboardingScreen(onScan: () -> Unit) {
+fun OnboardingScreen(repository: AcabeiRepository, onScan: () -> Unit) {
     val context = LocalContext.current
+    val update by repository.update.collectAsStateWithLifecycle()
     var denied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -114,6 +118,14 @@ fun OnboardingScreen(onScan: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            // sem pareamento o card também aparece: atualização não depende do hub
+            update?.let { available ->
+                Spacer(Modifier.height(22.dp))
+                Reveal(delayMillis = 90) {
+                    UpdateCard(update = available)
+                }
             }
 
             Spacer(Modifier.height(22.dp))

@@ -10,6 +10,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.micaelsan.acabei.AcabeiApp
 import com.micaelsan.acabei.data.AcabeiRepository
+import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.data.ConnectionState
 import com.micaelsan.acabei.notifications.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
@@ -81,7 +82,8 @@ class AcabeiService : Service() {
             observingUpdates = true
             scope.launch {
                 repository.incomingUpdates.collect { update ->
-                    val settings = repository.settings.value ?: return@collect
+                    // settings ainda carregando não pode engolir a notificação
+                    val settings = repository.settings.value ?: AcabeiSettings()
                     NotificationHelper(this@AcabeiService).notifyUpdate(update, settings)
                 }
             }

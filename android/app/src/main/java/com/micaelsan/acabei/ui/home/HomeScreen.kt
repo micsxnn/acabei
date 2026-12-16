@@ -558,7 +558,7 @@ private fun ChatCard(
 }
 
 @Composable
-private fun UpdateCard(update: UpdateInfo) {
+internal fun UpdateCard(update: UpdateInfo) {
     val context = LocalContext.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
