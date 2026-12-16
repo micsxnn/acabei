@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -121,6 +123,7 @@ fun ScannerScreen(
     var denied by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var torch by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     val scanned = remember { AtomicBoolean(false) }
 
@@ -210,6 +213,28 @@ fun ScannerScreen(
         }
     }
 
+    // QR por foto: photo picker não pede permissão nenhuma
+    val pickImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null || busy) return@rememberLauncherForActivityResult
+        busy = true
+        message = "Lendo a foto…"
+        scope.launch {
+            val raw = runCatching { readQrFromImage(context, uri, scanner) }.getOrNull()
+            busy = false
+            if (raw == null) {
+                message = "Nenhum QR encontrado na foto."
+            } else {
+                finish(raw)
+            }
+        }
+    }
+
+    fun launchPicker() {
+        pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
     if (!granted) {
         CameraPermissionPane(
             denied = denied,
@@ -225,6 +250,7 @@ fun ScannerScreen(
                     )
                 }
             },
+            onPickImage = ::launchPicker,
         )
         return
     }
@@ -345,6 +371,19 @@ fun ScannerScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.72f),
             )
+            TextButton(
+                onClick = ::launchPicker,
+                enabled = !busy,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = Color.White.copy(alpha = 0.9f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Escolher foto com o QR", color = Color.White.copy(alpha = 0.9f))
+            }
             AnimatedVisibility(
                 visible = message != null,
                 enter = fadeIn(androidx.compose.animation.core.tween(160)) +
@@ -422,6 +461,7 @@ private fun CameraPermissionPane(
     onGrant: () -> Unit,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onPickImage: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -448,13 +488,22 @@ private fun CameraPermissionPane(
                 color = Color.White,
             )
             Text(
-                text = "O pareamento do Acabei é feito lendo o QR do painel. A câmera só é usada aqui.",
+                text = "O pareamento é feito lendo o QR do painel — pela câmera ou por uma foto.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.72f),
             )
             Spacer(Modifier.size(4.dp))
             Button(onClick = onGrant, shape = CircleShape) {
                 Text("Permitir câmera")
+            }
+            TextButton(onClick = onPickImage) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Usar uma foto com o QR", color = Color.White)
             }
             if (denied) {
                 TextButton(onClick = onOpenSettings) {

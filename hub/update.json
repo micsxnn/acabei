@@ -1,10 +1,9 @@
 {
-  "version": "1.2.1",
-  "versionCode": 10,
-  "publishedAt": "2026-12-16T04:10:00.000Z",
+  "version": "1.2.2",
+  "versionCode": 11,
+  "publishedAt": "2026-12-16T05:20:00.000Z",
   "notes": [
-    "Card de atualização não depende mais do hub: o app confere a release mais recente direto no GitHub",
-    "A última atualização conhecida fica salva — o card aparece mesmo offline, depois de reiniciar o app",
-    "Comparação de versão pelo nome (1.10.0 > 1.9.0), sem depender do versionCode do hub"
+    "Pareamento por foto: no scanner dá pra escolher uma imagem da galeria com o QR (captura de tela, print encaminhado…)",
+    "Sem permissão de câmera também funciona — a foto entra no lugar da câmera"
   ]
 }
