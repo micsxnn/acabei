@@ -1,10 +1,9 @@
 {
-  "version": "1.2.3",
-  "versionCode": 12,
-  "publishedAt": "2026-12-16T04:14:09.000Z",
+  "version": "1.2.4",
+  "versionCode": 13,
+  "publishedAt": "2026-12-16T17:01:26.000Z",
   "notes": [
-    "O aviso de atualização agora aparece de verdade sem o hub: a checagem roda ao abrir o app, mesmo sem pareamento",
-    "Falha de rede não trava mais a checagem por uma hora — tenta de novo em poucos minutos",
-    "O card de atualização também aparece na tela de pareamento"
+    "Release de teste do aviso de atualização: sem função nova, só pra confirmar que o card de versão nova aparece no celular",
+    "Se você está vendo este card, a checagem direto no GitHub funcionou — sem hub e sem pareamento"
   ]
 }
