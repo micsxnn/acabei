@@ -69,12 +69,6 @@ fun AcabeiRoot(
             }
         }
 
-        // atualização independe de pareamento: confere ao abrir o app,
-        // mesmo na tela de onboarding e com o hub desligado
-        LaunchedEffect(Unit) {
-            runCatching { repository.checkForUpdate() }
-        }
-
         LaunchedEffect(settings?.isConfigured) {
             if (settings?.isConfigured == true) {
                 AcabeiService.start(context)

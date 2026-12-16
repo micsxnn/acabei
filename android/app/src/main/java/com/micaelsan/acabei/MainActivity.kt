@@ -34,6 +34,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // voltar pro app também confere atualização: sem isso, com o processo
+        // vivo em segundo plano, o card só apareceria forçando parada.
+        // O throttle do repositório limita a 1 consulta bem-sucedida/hora
+        // (falha tenta de novo em 5 min), então voltar várias vezes não
+        // estoura o rate limit do GitHub sem token.
+        lifecycleScope.launch {
+            runCatching { repository.checkForUpdate() }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

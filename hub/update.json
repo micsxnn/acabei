@@ -1,9 +1,9 @@
 {
-  "version": "1.2.4",
-  "versionCode": 13,
-  "publishedAt": "2026-12-16T17:01:26.000Z",
+  "version": "1.2.5",
+  "versionCode": 14,
+  "publishedAt": "2026-12-16T17:30:18.000Z",
   "notes": [
-    "Release de teste do aviso de atualização: sem função nova, só pra confirmar que o card de versão nova aparece no celular",
-    "Se você está vendo este card, a checagem direto no GitHub funcionou — sem hub e sem pareamento"
+    "O app agora confere atualização também ao voltar pro primeiro plano — o card de versão nova aparece sem precisar forçar parada",
+    "A checagem continua direto no GitHub, sem hub e sem pareamento, respeitando o limite de uma consulta por hora"
   ]
 }
