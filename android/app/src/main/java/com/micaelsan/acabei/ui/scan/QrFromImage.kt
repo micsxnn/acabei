@@ -34,7 +34,7 @@ suspend fun readQrFromImage(context: Context, uri: Uri, scanner: BarcodeScanner)
     withContext(Dispatchers.IO) {
         val bitmap = decode(context, uri) ?: return@withContext null
         val barcodes = runCatching {
-            scanner.process(InputImage.fromBitmap(bitmap)).await()
+            scanner.process(InputImage.fromBitmap(bitmap, 0)).await()
         }.getOrDefault(emptyList())
         preferredRaw(barcodes.mapNotNull { it.rawValue })
     }
