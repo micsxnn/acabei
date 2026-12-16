@@ -95,6 +95,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings by repository.settings.collectAsStateWithLifecycle()
     val connection by repository.connection.collectAsStateWithLifecycle()
+    val remoteInfo by repository.remote.collectAsStateWithLifecycle()
     val update by repository.update.collectAsStateWithLifecycle()
     val availableUpdate = update
     val current = settings
@@ -191,6 +192,7 @@ fun SettingsScreen(
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
                 )
                 ConnectionLine(connection)
+                RemoteAccessLine(remoteInfo)
                 Spacer(Modifier.height(14.dp))
                 Button(
                     onClick = { startScan() },
@@ -402,7 +404,7 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        "Hub local, sem nuvem. O histórico fica neste celular e no seu Linux.",
+                        "Hub no seu Linux, sem nuvem e sem serviço de terceiros — em casa ou fora dela, o caminho é direto. O histórico fica neste celular e no seu Linux.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -432,6 +434,22 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun RemoteAccessLine(remote: com.micaelsan.acabei.data.RemoteInfo?) {
+    if (remote == null) return
+    val text = when (remote.status) {
+        "active" -> "O roteador de casa abre o caminho: ${remote.publicUrl ?: "endereço público pronto"}. Funciona em 4G, no trabalho, em qualquer rede."
+        "searching" -> "Procurando o roteador para abrir o acesso de fora…"
+        else -> remote.reason?.let { "Sem acesso de fora: $it" } ?: "Sem acesso de fora por enquanto."
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+}
+
+@Composable
 private fun ConnectionLine(connection: ConnectionState) {
     val color by animateColorAsState(
         targetValue = when (connection) {
@@ -444,7 +462,7 @@ private fun ConnectionLine(connection: ConnectionState) {
         label = "connection-color",
     )
     val text = when (connection) {
-        is ConnectionState.Connected -> "Conectado ao hub"
+        is ConnectionState.Connected -> if (connection.remote) "Conectado · de fora da rede" else "Conectado ao hub · rede local"
         is ConnectionState.Connecting -> "Conectando…"
         is ConnectionState.Error -> connection.message
         else -> "Sem conexão"

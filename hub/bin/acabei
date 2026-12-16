@@ -150,7 +150,13 @@ try {
   const command = positional[0];
   if (command === 'status') {
     const health = await call('/api/health', {}, false);
+    const remote = health.remote;
+    let remoteText = 'sem acesso remoto';
+    if (remote?.status === 'active') remoteText = `acesso remoto ativo em ${remote.publicUrl}`;
+    else if (remote?.status === 'searching') remoteText = 'procurando o roteador…';
+    else if (remote?.status === 'blocked' || remote?.status === 'unavailable') remoteText = `remoto indisponível (${remote.reason || 'sem detalhes'})`;
     console.log(`Acabei no ar · v${health.version} · ${health.events} eventos (${health.unread} não lidos) · ${base}`);
+    console.log(`  ${remoteText}`);
   } else if (command === 'test') {
     await send('Se isto chegou, o caminho até o celular está ligado.', {
       title: 'Teste do Acabei',

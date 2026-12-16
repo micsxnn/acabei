@@ -118,11 +118,23 @@ data class ServerInfo(
 )
 
 @Serializable
+data class RemoteInfo(
+    val status: String? = null,
+    val publicUrl: String? = null,
+    val lanUrl: String? = null,
+    val wanIp: String? = null,
+    val externalPort: Int? = null,
+    val ipv6: List<String> = emptyList(),
+    val reason: String? = null,
+)
+
+@Serializable
 data class StateResponse(
     val events: List<AcabeiEvent> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
     val agent: AgentPresence? = null,
     val features: List<String> = emptyList(),
+    val remote: RemoteInfo? = null,
     val server: ServerInfo? = null,
 )
 
@@ -161,6 +173,7 @@ data class WsMessage(
     val message: ChatMessage? = null,
     val agent: AgentPresence? = null,
     val features: List<String> = emptyList(),
+    val remote: RemoteInfo? = null,
     val id: String? = null,
     val status: String? = null,
     val readAt: String? = null,

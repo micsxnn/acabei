@@ -99,7 +99,7 @@ class AcabeiService : Service() {
     private fun startInForeground() {
         val notification = NotificationHelper(this).foregroundNotification(
             settings = repository.settings.value,
-            connected = repository.connection.value == ConnectionState.Connected,
+            connected = repository.connection.value is ConnectionState.Connected,
         )
         val type = if (Build.VERSION.SDK_INT >= 34) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING

@@ -110,7 +110,7 @@ fun OnboardingScreen(onScan: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Reveal(delayMillis = 70) {
                 Text(
-                    text = "Seu agente termina, pede atenção, e o aviso aparece no celular mesmo com a tela bloqueada — tudo na sua rede local, sem conta e sem nuvem.",
+                    text = "Seu agente termina, pede atenção, e o aviso aparece no celular mesmo com a tela bloqueada — na sua rede, ou de fora dela, sem conta, sem nuvem e sem ninguém no meio do caminho.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -204,7 +204,7 @@ fun OnboardingScreen(onScan: () -> Unit) {
             Spacer(Modifier.height(18.dp))
             Reveal(delayMillis = 280) {
                 Text(
-                    text = "Acabei ${BuildConfig.VERSION_NAME} · feito para a sua rede local",
+                    text = "Acabei ${BuildConfig.VERSION_NAME} · direto do seu Linux, de qualquer rede",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),

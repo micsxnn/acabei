@@ -8,6 +8,8 @@ data class Pairing(
     val host: String,
     val port: Int,
     val token: String,
+    val publicUrl: String? = null,
+    val ipv6Url: String? = null,
 ) {
     val serverUrl: String get() = "http://$host:$port"
 }
@@ -25,7 +27,19 @@ object AcabeiUrls {
         val host = params["host"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val token = params["token"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val port = params["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT
-        return Pairing(host = host, port = port, token = token)
+        val publicUrl = endpointFrom(params["publicHost"], params["publicPort"])
+        val ipv6Url = params["ipv6"]
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.firstOrNull { it.contains(':') && !it.contains(' ') }
+            ?.let { "http://[$it]:$port" }
+        return Pairing(host = host, port = port, token = token, publicUrl = publicUrl, ipv6Url = ipv6Url)
+    }
+
+    private fun endpointFrom(host: String?, portParam: String?): String? {
+        val cleanHost = host?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val port = portParam?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT
+        return "http://$cleanHost:$port"
     }
 
     fun normalizeServerUrl(raw: String): String? {

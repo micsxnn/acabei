@@ -7,7 +7,7 @@
 **Your agent finished. You already know.**
 
 A local notification channel between your agent on Linux and your Android
-phone, on the same Wi-Fi network. A quiet heads-up when a task finishes; an
+phone, at home or away from it. A quiet heads-up when a task finishes; an
 interrupting alert when the agent needs you. No account, no cloud, no
 subscription, nobody in the middle.
 
@@ -46,36 +46,46 @@ a channel that never leaves your own network:
 | | |
 | --- | --- |
 | **Two kinds of notice** | A quiet heads-up when a task finishes, and an interrupting `--attention` alert when the agent needs a decision from you. |
-| **Fully local** | Hub, dashboard, and history live on your Linux machine; the phone connects over the LAN. No relay, no account, no external service. |
+| **Fully local** | Hub, dashboard, and history live on your Linux machine. No relay, no account, no external service. |
+| **Works away from home** | The hub asks **your own router** (UPnP) to open a port and discovers the public IP on its own. The phone connects over mobile data, at work, or on any network — the only middleman is still your router. |
 | **One-line CLI** | Any agent or script can notify you with a single command: `acabei "done"`. |
-| **Native Android app** | Kotlin and Jetpack Compose, Material 3, light/dark theme, history on the phone, and a foreground service that keeps the connection alive. |
+| **Native Android app** | Kotlin and Jetpack Compose, Material 3, light/dark theme, history on the phone, and a foreground service that keeps the connection alive — trying the LAN, then the public address, then IPv6. |
 | **Live dashboard** | A web panel served by the hub, plus desktop notifications through `notify-send`. |
-| **QR pairing** | In the app, tap **Scan QR** and point it at the dashboard code; it configures itself. |
+| **QR pairing** | In the app, tap **Scan QR** and point it at the dashboard code; it configures itself, including the away-from-home address. |
 
 Acabei has three pieces, and only one of them is central:
 
 - **Hub** (Node.js) on Linux — receives notifications, keeps the history,
-  serves the live web dashboard, and fires desktop notifications.
+  serves the live web dashboard, fires desktop notifications, and
+  negotiates the outside path with your router.
 - **CLI** — one line from any agent or script.
 - **Android app** — receives everything over WebSocket and keeps its own
   history.
 
-Your phone and your Linux machine only need to be on the same network.
-
 ## How it works
 
 ```
-agent / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► Android app
+agent / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► Android app (at home)
                          │
                          ├── live web dashboard
                          ├── notify-send on the desktop
-                         └── history in ~/.config/acabei/
+                         ├── history in ~/.config/acabei/
+                         └── UPnP: router opens a port so the app
+                             connects from any network (mobile data…)
 ```
 
 The agent talks to the hub over HTTP on your LAN. The hub stores the
 notification, pushes it to the phone over an authenticated WebSocket,
-shows it in the dashboard, and raises a desktop notification. Nothing is
-sent to the internet.
+shows it in the dashboard, and raises a desktop notification. Nothing
+goes to a third-party server.
+
+When the phone is not at home, the hub has already negotiated a TCP port
+mapping with your router (via UPnP) and discovered the public IP — both
+steps happen between your Linux machine and your router, with no external
+service. The app tries, in order: **local network** (fastest), the
+router's **public address**, and the Linux machine's **global IPv6**.
+Whatever works becomes the preferred path, and the hub tells the app when
+the public IP changes.
 
 ## Getting started
 
@@ -83,7 +93,9 @@ sent to the internet.
 
 - Linux machine with **Node.js 20 or newer** (for the hub and CLI)
 - Android phone with **Android 8.0 (API 26) or newer**
-- Both devices on the **same Wi-Fi network**
+- For notifications **away from home**: a router with **UPnP enabled**
+  (most routers ship with it on) and a public IP or IPv6 on your
+  connection
 
 ### 1. Run the hub on Linux
 
@@ -213,14 +225,20 @@ specific summary, and never any secret in the message.
 
 - **Random 32-byte token**, generated on first run; configuration files
   are written with `600` permissions.
-- The hub listens on the LAN and requires `Authorization: Bearer` on every
-  data route; the WebSocket validates the token before sending anything.
-- **There is no TLS in the MVP.** To reach the hub from outside the LAN,
-  put it behind Tailscale/WireGuard or an HTTPS proxy; the app accepts
-  `https://` addresses and uses `wss://` automatically.
-- The dashboard stores the token in the local origin's `localStorage`. Do
-  not open the dashboard on public networks, and never share your pairing
-  link — it carries the token.
+- The hub listens on the LAN **and** on the outside path your router
+  opens, and requires `Authorization: Bearer` on every data route; the
+  WebSocket validates the token before sending anything.
+- **Brute-force guard**: after 10 wrong-token attempts in 10 minutes, the
+  IP is locked out for 10 minutes (HTTP and WebSocket).
+- **There is no TLS in the MVP.** When connected from outside, the token
+  and messages travel in plain text across the internet — an observer on
+  the path (ISP, public Wi-Fi) can read them. Do not send secrets through
+  the channel (the `AGENTS.md` already asks agents for that), and if you
+  want end-to-end encryption, put the hub behind your own HTTPS proxy; the
+  app accepts `https://` addresses and uses `wss://` automatically.
+- The dashboard stores the token in the local origin's `localStorage`.
+  Never share your pairing link — it carries the token, including the
+  away-from-home one.
 
 ## Repository structure
 
@@ -257,8 +275,12 @@ Pushing a tag that starts with `v` publishes the APK as a
   guides you through exempting it from battery optimization.
 - After rebooting your phone, open Acabei once to restart the foreground
   service.
-- The hub falls back to `localhost` when there is no network interface;
-  the app needs the LAN IP.
+- **Away access depends on your router**: if UPnP is disabled or your ISP
+  uses CGNAT without IPv6, the outside path does not exist and the app
+  still works at home. The dashboard explains the reason, honestly.
+- If the public IP changes while you are away **and** the Linux machine
+  has no IPv6, the app reconnects from outside only once you are back on
+  the home network (there it refreshes the address right away).
 - No built-in TLS (see [Security](#security)).
 - History is local: up to 500 notifications on the hub and 200 on the
   phone.
@@ -266,13 +288,16 @@ Pushing a tag that starts with `v` publishes the APK as a
 ## FAQ
 
 **Do I need an account or a server on the internet?**
-No. The hub runs on your Linux machine and the phone talks to it directly
-over your Wi-Fi network.
+No. The hub runs on your Linux machine and the phone talks to it directly.
+For away access, the only middleman is **your own router**, which opens
+the port via UPnP — no third-party service anywhere in the path.
 
 **Does it work outside my home network?**
-Not directly — the hub is a LAN service without built-in TLS. Put it
-behind Tailscale/WireGuard or an HTTPS proxy and the app will connect over
-`https://`/`wss://`.
+Yes. The hub discovers the public IP and asks the router to map a port
+(UPnP); the app receives that address when pairing and tries the LAN, the
+public address, and IPv6, in that order. If UPnP is disabled or your
+connection sits behind CGNAT without IPv6, away access is unavailable —
+the dashboard explains why.
 
 **Which agents can use it?**
 Any agent or script that can run a shell command. If it can execute
@@ -287,8 +312,8 @@ immediately instead of whenever the system feels like it.
 
 <div align="center">
 
-Built for the local network, with an Android 15 look, and nobody in the
-middle of the way.
+Built for your home network and for everywhere else, with an Android 15
+look, and nobody in the middle of the way.
 
 Third-party components and fonts are credited in
 [`THIRD_PARTY.md`](THIRD_PARTY.md).

@@ -6,6 +6,7 @@ const state = {
   events: [],
   filter: 'all',
   pair: null,
+  remote: null,
   clients: 0,
   version: '',
   ws: null,
@@ -247,6 +248,7 @@ async function refresh() {
     const data = await api('/api/state');
     state.events = data.events;
     state.pair = data.pair;
+    state.remote = data.remote || null;
     state.clients = data.clients;
     state.version = data.server?.version || '';
     if (state.firstRender) {
@@ -254,6 +256,7 @@ async function refresh() {
     }
     renderEvents();
     renderMeta();
+    renderRemote();
     renderQr();
     setStatus('online');
     connect();
@@ -267,9 +270,38 @@ async function refresh() {
 
 function renderMeta() {
   $('#meta-url').textContent = location.origin;
+  $('#meta-remote').textContent = remoteShortLabel(state.remote);
   $('#meta-version').textContent = state.version ? `v${state.version}` : '—';
   $('#meta-clients').textContent =
     state.clients === 1 ? '1 conectado' : `${state.clients} conectados`;
+}
+
+function remoteShortLabel(remote) {
+  if (!remote) return '—';
+  if (remote.status === 'active') return remote.publicUrl || 'ativo';
+  if (remote.status === 'searching') return 'procurando…';
+  return 'indisponível';
+}
+
+function renderRemote() {
+  const line = $('#pair-remote');
+  const remote = state.remote;
+  if (!line) return;
+  if (remote?.status === 'active') {
+    line.hidden = false;
+    line.textContent = 'No QR vai também o acesso de fora '
+      + `(${remote.publicUrl || 'endereço público'}) — o celular fica ligado `
+      + 'no hub de casa mesmo em 4G ou na rede de fora.';
+  } else if (remote?.status === 'searching') {
+    line.hidden = false;
+    line.textContent = 'Acesso de fora: procurando o roteador…';
+  } else if (remote?.reason) {
+    line.hidden = false;
+    line.textContent = `Acesso de fora indisponível: ${remote.reason}`;
+  } else {
+    line.hidden = true;
+    line.textContent = '';
+  }
 }
 
 function renderQr() {
@@ -306,7 +338,10 @@ function connect() {
     if (data.type === 'snapshot') {
       state.events = data.events;
       state.animated.add(data.events[0]?.id);
+      if (data.remote) state.remote = data.remote;
       renderEvents();
+      renderMeta();
+      renderRemote();
     } else if (data.type === 'event') {
       if (!state.events.some((event) => event.id === data.event.id)) {
         state.events.unshift(data.event);
@@ -322,6 +357,10 @@ function connect() {
       const now = new Date().toISOString();
       for (const event of state.events) event.readAt ||= now;
       renderEvents();
+    } else if (data.type === 'remote') {
+      state.remote = data.remote || null;
+      renderMeta();
+      renderRemote();
     } else if (data.type === 'presence') {
       state.clients = data.clients;
       renderMeta();

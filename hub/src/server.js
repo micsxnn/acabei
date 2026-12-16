@@ -8,6 +8,10 @@ import { ValidationError } from './store.js';
 import { MessageValidationError } from './messages.js';
 
 const MAX_BODY = 64 * 1024;
+const AUTH_WINDOW_MS = 10 * 60 * 1000;
+const AUTH_MAX_FAILURES = 10;
+const AUTH_BLOCK_MS = 10 * 60 * 1000;
+const AUTH_TRACK_LIMIT = 5000;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -67,12 +71,37 @@ function readBody(req) {
   });
 }
 
-export function createHub({ config, store, messageStore, notify = async () => {}, publicDir, apkPath, updatePath }) {
+export function createHub({ config, store, messageStore, notify = async () => {}, publicDir, apkPath, updatePath, remote = null }) {
   if (!publicDir) throw new Error('publicDir é obrigatório');
   if (!messageStore) throw new Error('messageStore é obrigatório');
   const clients = new Set();
   const version = config.version || '1.1.0';
-  const features = ['events', 'messages', 'sounds', 'updates'];
+  const features = ['events', 'messages', 'sounds', 'updates', 'remote'];
+  // trava de força bruta por IP: depois de algumas tentativas erradas de
+  // token, o IP fica de fora por um tempo (o hub agora fica exposto à internet)
+  const authFailures = new Map();
+  const peerIp = (req) => (req?.socket?.remoteAddress || '?').replace(/^::ffff:/, '');
+  const isBlocked = (ip) => {
+    const entry = authFailures.get(ip);
+    return Boolean(entry?.blockedUntil && entry.blockedUntil > Date.now());
+  };
+  const recordAuthFailure = (ip) => {
+    if (authFailures.size > AUTH_TRACK_LIMIT) authFailures.clear();
+    const now = Date.now();
+    const entry = authFailures.get(ip) || { count: 0, firstAt: now, blockedUntil: 0 };
+    if (now - entry.firstAt > AUTH_WINDOW_MS) {
+      entry.count = 0;
+      entry.firstAt = now;
+    }
+    entry.count += 1;
+    if (entry.count >= AUTH_MAX_FAILURES) {
+      entry.blockedUntil = now + AUTH_BLOCK_MS;
+      entry.count = 0;
+    }
+    authFailures.set(ip, entry);
+    return entry;
+  };
+  const clearAuthFailures = (ip) => authFailures.delete(ip);
   const presence = {
     agent: null,
     active: false,
@@ -87,11 +116,29 @@ export function createHub({ config, store, messageStore, notify = async () => {}
       : false,
   });
 
+  const remoteInfo = () => {
+    if (!remote) return null;
+    const snapshot = remote.state();
+    if (!snapshot || snapshot.status === 'disabled') return null;
+    return snapshot;
+  };
+
   const pairUri = () => {
     const base = (config.publicUrl || `http://${config.host || '127.0.0.1'}:${config.port}`).replace(/\/$/, '');
     const host = base.replace(/^https?:\/\//, '').split(':')[0];
     const port = config.publicPort || config.port;
-    return `acabei://pair?host=${encodeURIComponent(host)}&port=${port}&token=${encodeURIComponent(config.token)}`;
+    const info = remoteInfo();
+    const params = [
+      `host=${encodeURIComponent(host)}`,
+      `port=${port}`,
+      `token=${encodeURIComponent(config.token)}`,
+    ];
+    if (info?.status === 'active' && info.wanIp) {
+      params.push(`publicHost=${encodeURIComponent(info.wanIp)}`);
+      params.push(`publicPort=${info.externalPort}`);
+      if (info.ipv6?.length) params.push(`ipv6=${encodeURIComponent(info.ipv6.join(','))}`);
+    }
+    return `acabei://pair?${params.join('&')}`;
   };
 
   let qrCache = null;
@@ -135,6 +182,12 @@ export function createHub({ config, store, messageStore, notify = async () => {}
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'acabei.local'}`);
     const path = url.pathname;
+    const ip = peerIp(req);
+
+    if (isBlocked(ip)) {
+      json(res, 429, { error: 'muitas tentativas inválidas — tente de novo mais tarde' });
+      return;
+    }
 
     try {
       if (path === '/api/health') {
@@ -146,6 +199,7 @@ export function createHub({ config, store, messageStore, notify = async () => {}
           events: store.count(),
           unread: store.unread(),
           messages: messageStore.count(),
+          remote: remoteInfo(),
         });
         return;
       }
@@ -157,9 +211,11 @@ export function createHub({ config, store, messageStore, notify = async () => {}
 
       if (path.startsWith('/api/')) {
         if (!authorized(req)) {
+          recordAuthFailure(ip);
           json(res, 401, { error: 'token inválido' });
           return;
         }
+        clearAuthFailures(ip);
       }
 
       if (path === '/api/state' && req.method === 'GET') {
@@ -170,6 +226,7 @@ export function createHub({ config, store, messageStore, notify = async () => {}
           agent: agentState(),
           features,
           clients: clients.size,
+          remote: remoteInfo(),
           pair: { uri: pairUri(), qrSvg: await pairQr() },
           server: { version, port: config.port },
         });
@@ -457,12 +514,19 @@ export function createHub({ config, store, messageStore, notify = async () => {}
   const wss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (req, socket, head) => {
+    const ip = peerIp(req);
+    if (isBlocked(ip)) {
+      socket.destroy();
+      return;
+    }
     const url = new URL(req.url || '/', 'http://acabei.local');
     if (url.pathname !== '/ws') {
       socket.destroy();
       return;
     }
     const ok = sameToken(url.searchParams.get('token') || '', config.token);
+    if (!ok) recordAuthFailure(ip);
+    else clearAuthFailures(ip);
     wss.handleUpgrade(req, socket, head, (ws) => {
       if (!ok) {
         ws.close(1008, 'token inválido');
@@ -481,6 +545,7 @@ export function createHub({ config, store, messageStore, notify = async () => {}
       messages: messageStore.list(100),
       agent: agentState(),
       features,
+      remote: remoteInfo(),
     }));
     broadcast({ type: 'presence', clients: clients.size });
     ws.on('message', (raw) => {
@@ -506,8 +571,18 @@ export function createHub({ config, store, messageStore, notify = async () => {}
     });
   });
 
+  // o gerente do acesso remoto avisa (inclusive o celular já conectado)
+  // quando o endereço público muda, para o app guardar o novo
+  const stopRemoteUpdates = remote
+    ? remote.onUpdate(() => {
+        qrCache = null;
+        broadcast({ type: 'remote', remote: remoteInfo() });
+      })
+    : null;
+
   const close = () =>
     new Promise((resolve) => {
+      if (stopRemoteUpdates) stopRemoteUpdates();
       for (const client of clients) client.terminate();
       clients.clear();
       wss.close(() => {
@@ -515,5 +590,5 @@ export function createHub({ config, store, messageStore, notify = async () => {}
       });
     });
 
-  return { server, close, broadcast, clients, pairUri };
+  return { server, close, broadcast, clients, pairUri, remoteInfo };
 }

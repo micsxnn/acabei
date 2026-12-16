@@ -7,9 +7,9 @@
 **O agente terminou. Você já sabe.**
 
 Um canal de avisos entre o seu agente no Linux e o seu celular Android, na
-mesma rede Wi-Fi. Um aviso discreto quando a tarefa termina; um aviso que
-interrompe quando o agente precisa de você. Sem conta, sem nuvem, sem
-mensalidade e sem ninguém no meio do caminho.
+rede de casa ou de fora dela. Um aviso discreto quando a tarefa termina; um
+aviso que interrompe quando o agente precisa de você. Sem conta, sem nuvem,
+sem mensalidade e sem ninguém no meio do caminho.
 
 [🇺🇸 English](README.md) · **🇧🇷 Português** · [🇪🇸 Español](README.es.md) · [🇨🇳 中文](README.zh-CN.md)
 
@@ -46,35 +46,45 @@ Acabei fecha essa lacuna com um canal que nunca sai da sua própria rede:
 | | |
 | --- | --- |
 | **Dois tipos de aviso** | Um aviso discreto quando a tarefa termina e um alerta que interrompe, com `--attention`, quando o agente precisa de uma decisão sua. |
-| **Totalmente local** | Hub, painel e histórico ficam no seu Linux; o celular conecta pela rede local. Sem relay, sem conta, sem serviço externo. |
+| **Totalmente local** | Hub, painel e histórico ficam no seu Linux. Sem relay, sem conta, sem serviço externo. |
+| **Funciona fora de casa** | O hub pede ao **seu próprio roteador** (UPnP) para abrir uma porta e descobre o IP público sozinho. O celular conecta em 4G, no trabalho ou em qualquer rede — o único intermediário continua sendo o seu roteador. |
 | **CLI de uma linha** | Qualquer agente ou script avisa você com um único comando: `acabei "terminei"`. |
-| **App Android nativo** | Kotlin e Jetpack Compose, Material 3, tema claro/escuro, histórico no celular e serviço em primeiro plano que mantém a conexão viva. |
+| **App Android nativo** | Kotlin e Jetpack Compose, Material 3, tema claro/escuro, histórico no celular e serviço em primeiro plano que mantém a conexão viva — tentando a rede local, depois o endereço público, depois IPv6. |
 | **Painel ao vivo** | Painel web servido pelo hub, além de notificação do desktop via `notify-send`. |
-| **Pareamento por QR** | No app, toque em **Escanear QR** e aponte para o código do painel; ele se configura sozinho. |
+| **Pareamento por QR** | No app, toque em **Escanear QR** e aponte para o código do painel; ele se configura sozinho, incluindo o acesso de fora. |
 
 O Acabei tem três peças, e só uma delas é central:
 
 - **Hub** (Node.js) no Linux — recebe os avisos, guarda o histórico, abre
-  o painel web ao vivo e dispara notificação do desktop.
+  o painel web ao vivo, dispara notificação do desktop e negocia com o
+  roteador o acesso de fora.
 - **CLI** — uma linha de qualquer agente ou script.
 - **App Android** — recebe tudo por WebSocket e guarda o próprio
   histórico.
 
-O celular e o Linux só precisam estar na mesma rede.
-
 ## Como funciona
 
 ```
-agente / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► App Android
+agente / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► App Android (em casa)
                           │
                           ├── painel web ao vivo
                           ├── notify-send no desktop
-                          └── histórico em ~/.config/acabei/
+                          ├── histórico em ~/.config/acabei/
+                          └── UPnP: roteador abre a porta e o app
+                              conecta de qualquer rede (4G, trabalho…)
 ```
 
 O agente fala com o hub por HTTP na sua rede local. O hub guarda o aviso,
 empurra para o celular por um WebSocket autenticado, mostra no painel e
-dispara uma notificação do desktop. Nada é enviado para a internet.
+dispara uma notificação do desktop. Nada vai para servidor de terceiros.
+
+Quando o celular não está em casa, o hub já negociou com o seu roteador
+(via UPnP) o mapeamento de uma porta TCP para o hub e descobriu o IP
+público — os dois passos acontecem entre o Linux e o roteador, sem
+nenhum serviço externo. O app tenta, nesta ordem: **rede local** (mais
+rápido), **endereço público** do roteador e **IPv6 global** do Linux.
+Qualquer caminho que funcionar vira o preferido, e o hub avisa o app
+quando o IP público muda.
 
 ## Começar
 
@@ -82,7 +92,8 @@ dispara uma notificação do desktop. Nada é enviado para a internet.
 
 - Linux com **Node.js 20 ou mais novo** (para o hub e o CLI)
 - Celular Android com **Android 8.0 (API 26) ou mais novo**
-- Os dois aparelhos na **mesma rede Wi-Fi**
+- Para receber avisos **fora de casa**: roteador com **UPnP ligado**
+  (a maioria já vem ligado) e IP público ou IPv6 na sua conexão
 
 ### 1. Rode o hub no Linux
 
@@ -211,14 +222,20 @@ nunca nenhum segredo na mensagem.
 
 - **Token aleatório de 32 bytes**, gerado na primeira execução; os
   arquivos de configuração são gravados com permissão `600`.
-- O hub escuta na rede local e exige `Authorization: Bearer` em toda rota
-  de dados; o WebSocket valida o token antes de enviar qualquer coisa.
-- **Não há TLS no MVP.** Para alcançar o hub de fora da rede local,
-  coloque-o atrás de Tailscale/WireGuard ou de um proxy HTTPS; o app
-  aceita endereços `https://` e usa `wss://` automaticamente.
-- O painel guarda o token no `localStorage` da origem local. Não abra o
-  painel em redes públicas e nunca compartilhe o link de pareamento —
-  ele carrega o token.
+- O hub escuta na rede local **e** no caminho de fora aberto pelo
+  roteador, e exige `Authorization: Bearer` em toda rota de dados; o
+  WebSocket valida o token antes de enviar qualquer coisa.
+- **Trava de força bruta**: depois de 10 tentativas de token erradas em
+  10 minutos, o IP fica bloqueado por 10 minutos (HTTP e WebSocket).
+- **Não há TLS no MVP.** Conectado de fora, o token e as mensagens viajam
+  em texto plano pela internet — um observador na rede (provedor, Wi-Fi
+  público) pode lê-los. Não mande segredos pelo canal (o `AGENTS.md`
+  já pede isso aos agentes) e, se quiser criptografia ponta a ponta,
+  coloque o hub atrás do seu próprio proxy HTTPS; o app aceita endereços
+  `https://` e usa `wss://` automaticamente.
+- O painel guarda o token no `localStorage` da origem local. Nunca
+  compartilhe o link de pareamento — ele carrega o token, inclusive o do
+  acesso de fora.
 
 ## Estrutura do repositório
 
@@ -255,21 +272,29 @@ Enviar uma tag que começa com `v` publica o APK como
   orienta a liberar a otimização.
 - Depois de reiniciar o celular, abra o Acabei uma vez para religar o
   serviço em primeiro plano.
-- O hub cai para `localhost` quando não há interface de rede; o app
-  precisa do IP da rede local.
+- **Acesso de fora depende do roteador**: se o UPnP estiver desligado ou
+  a operadora usar CGNAT sem IPv6, o caminho de fora não existe e o app
+  continua funcionando dentro de casa. O painel mostra o motivo, sem
+  enganar.
+- Se o IP público mudar enquanto você está fora **e** o Linux não tiver
+  IPv6, o app só reconecta de fora quando voltar à rede de casa (na rede
+  local ele atualiza o endereço na hora).
 - Sem TLS embutido (veja [Segurança](#segurança)).
 - O histórico é local: até 500 avisos no hub e 200 no celular.
 
 ## Perguntas frequentes
 
 **Preciso de conta ou de um servidor na internet?**
-Não. O hub roda no seu Linux e o celular fala direto com ele pela sua
-rede Wi-Fi.
+Não. O hub roda no seu Linux e o celular fala direto com ele. Para
+acessar de fora, o único intermediário é o **seu roteador**, que abre a
+porta via UPnP — nenhum serviço de terceiros no caminho.
 
 **Funciona fora da rede de casa?**
-Não diretamente — o hub é um serviço de rede local, sem TLS embutido.
-Coloque-o atrás de Tailscale/WireGuard ou de um proxy HTTPS e o app
-conecta por `https://`/`wss://`.
+Sim. O hub descobre o IP público e pede ao roteador para mapear uma
+porta (UPnP); o app recebe esse endereço no pareamento e tenta a rede
+local, o endereço público e o IPv6, na ordem. Se o UPnP estiver
+desligado ou sua conexão estiver atrás de CGNAT sem IPv6, o acesso de
+fora fica indisponível — o painel explica o motivo.
 
 **Quais agentes podem usar?**
 Qualquer agente ou script que consiga rodar um comando no terminal. Se
@@ -284,8 +309,8 @@ hora, e não quando o sistema bem entender.
 
 <div align="center">
 
-Feito para a rede local, com a cara do Android 15 e sem depender de
-ninguém no meio do caminho.
+Feito para a rede de casa e para fora dela, com a cara do Android 15 e
+sem depender de ninguém no meio do caminho.
 
 Componentes e fontes de terceiros estão creditados em
 [`THIRD_PARTY.md`](THIRD_PARTY.md).

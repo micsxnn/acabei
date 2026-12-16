@@ -371,3 +371,91 @@ test('clear conversation broadcasts messages-cleared', async () => {
     await h.cleanup();
   }
 });
+
+
+/* ---------- acesso remoto (UPnP) ---------- */
+
+function remoteStub(initial) {
+  let listener = null;
+  let current = initial;
+  return {
+    state: () => ({ ...current }),
+    onUpdate(fn) {
+      listener = fn;
+      return () => { listener = null; };
+    },
+    publish(next) {
+      current = { ...current, ...next };
+      if (listener) listener({ ...current });
+    },
+  };
+}
+
+test('remote active shows up in health, state, pair URI and snapshot', async () => {
+  const remote = remoteStub({
+    status: 'active',
+    publicUrl: 'http://203.0.113.45:4747',
+    lanUrl: 'http://192.168.0.42:4747',
+    wanIp: '203.0.113.45',
+    externalPort: 4747,
+    ipv6: ['2804:7f7e::42'],
+    reason: null,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const h = await startHub({ remote });
+  try {
+    const health = await (await fetch(`${h.base}/api/health`)).json();
+    assert.equal(health.remote.status, 'active');
+    assert.equal(health.remote.publicUrl, 'http://203.0.113.45:4747');
+
+    const state = await (await fetch(`${h.base}/api/state`, { headers: auth() })).json();
+    assert.equal(state.remote.wanIp, '203.0.113.45');
+    assert.match(state.pair.uri, /publicHost=203\.0\.113\.45/);
+    assert.match(state.pair.uri, /publicPort=4747/);
+    assert.match(state.pair.uri, /ipv6=2804%3A7f7e%3A%3A42/);
+
+    const ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws?token=${TOKEN}`);
+    const snapshot = await waitFor(ws, 'snapshot');
+    assert.equal(snapshot.remote.status, 'active');
+
+    const changed = waitFor(ws, 'remote');
+    remote.publish({ status: 'blocked', publicUrl: null, reason: 'roteador sem IP público' });
+    const message = await changed;
+    assert.equal(message.remote.status, 'blocked');
+    ws.close();
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('remote disabled or absent is honest, not fake', async () => {
+  const remote = remoteStub({ status: 'disabled', publicUrl: null, ipv6: [], reason: 'hub preso ao localhost' });
+  const h = await startHub({ remote });
+  try {
+    const health = await (await fetch(`${h.base}/api/health`)).json();
+    assert.equal(health.remote, null);
+    const state = await (await fetch(`${h.base}/api/state`, { headers: auth() })).json();
+    assert.match(state.pair.uri, /^acabei:\/\/pair\?host=/);
+    assert.doesNotMatch(state.pair.uri, /publicHost=/);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('too many bad tokens locks the IP out for a while', async () => {
+  const h = await startHub();
+  try {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await fetch(`${h.base}/api/state`, { headers: auth('wrong-token') });
+      assert.equal(response.status, 401);
+    }
+    const blockedBad = await fetch(`${h.base}/api/state`, { headers: auth('wrong-token') });
+    assert.equal(blockedBad.status, 429);
+    const blockedGood = await fetch(`${h.base}/api/state`, { headers: auth() });
+    assert.equal(blockedGood.status, 429);
+    const health = await fetch(`${h.base}/api/health`);
+    assert.equal(health.status, 429);
+  } finally {
+    await h.cleanup();
+  }
+});

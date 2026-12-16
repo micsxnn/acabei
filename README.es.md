@@ -7,7 +7,7 @@
 **Tu agente terminó. Ya lo sabes.**
 
 Un canal de notificaciones local entre tu agente en Linux y tu teléfono
-Android, en la misma red Wi-Fi. Un aviso discreto cuando una tarea
+Android, en casa o fuera de ella. Un aviso discreto cuando una tarea
 termina; una alerta que interrumpe cuando el agente te necesita. Sin
 cuenta, sin nube, sin suscripción y sin nadie en el medio.
 
@@ -46,37 +46,46 @@ Acabei cierra esa brecha con un canal que nunca sale de tu propia red:
 | | |
 | --- | --- |
 | **Dos tipos de aviso** | Un aviso discreto cuando una tarea termina y una alerta que interrumpe, con `--attention`, cuando el agente necesita una decisión tuya. |
-| **Totalmente local** | El hub, el panel y el historial viven en tu máquina Linux; el teléfono se conecta por la red local. Sin relay, sin cuenta, sin servicio externo. |
+| **Totalmente local** | El hub, el panel y el historial viven en tu máquina Linux. Sin relay, sin cuenta, sin servicio externo. |
+| **Funciona fuera de casa** | El hub le pide a **tu propio router** (UPnP) que abra un puerto y descubre la IP pública por su cuenta. El teléfono se conecta por datos móviles, en el trabajo o en cualquier red — el único intermediario sigue siendo tu router. |
 | **CLI de una línea** | Cualquier agente o script puede avisarte con un solo comando: `acabei "terminé"`. |
-| **App Android nativa** | Kotlin y Jetpack Compose, Material 3, tema claro/oscuro, historial en el teléfono y un servicio en primer plano que mantiene viva la conexión. |
+| **App Android nativa** | Kotlin y Jetpack Compose, Material 3, tema claro/oscuro, historial en el teléfono y un servicio en primer plano que mantiene viva la conexión — probando la red local, la dirección pública y el IPv6. |
 | **Panel en vivo** | Un panel web servido por el hub, además de notificaciones de escritorio con `notify-send`. |
-| **Vinculación por QR** | Apunta la cámara del teléfono al código QR del panel y la app se abre ya configurada. |
+| **Vinculación por QR** | Apunta la cámara del teléfono al código QR del panel y la app se abre ya configurada, incluido el acceso desde fuera. |
 
 Acabei tiene tres piezas, y solo una de ellas es central:
 
 - **Hub** (Node.js) en Linux — recibe las notificaciones, guarda el
-  historial, sirve el panel web en vivo y dispara notificaciones de
-  escritorio.
+  historial, sirve el panel web en vivo, dispara notificaciones de
+  escritorio y negocia con el router el acceso desde fuera.
 - **CLI** — una línea desde cualquier agente o script.
 - **App Android** — recibe todo por WebSocket y guarda su propio
   historial.
 
-Tu teléfono y tu máquina Linux solo necesitan estar en la misma red.
-
 ## Cómo funciona
 
 ```
-agente / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► App Android
+agente / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► App Android (en casa)
                          │
                          ├── panel web en vivo
                          ├── notify-send en el escritorio
-                         └── historial en ~/.config/acabei/
+                         ├── historial en ~/.config/acabei/
+                         └── UPnP: el router abre un puerto para que la
+                             app conecte desde cualquier red (datos…)
 ```
 
 El agente habla con el hub por HTTP en tu red local. El hub guarda la
 notificación, la envía al teléfono por un WebSocket autenticado, la
-muestra en el panel y dispara una notificación de escritorio. Nada se
-envía a internet.
+muestra en el panel y dispara una notificación de escritorio. Nada va a
+un servidor de terceros.
+
+Cuando el teléfono no está en casa, el hub ya negoció con tu router
+(vía UPnP) el mapeo de un puerto TCP hacia el hub y descubrió la IP
+pública — ambos pasos ocurren entre tu Linux y tu router, sin ningún
+servicio externo. La app prueba, en este orden: **red local** (lo más
+rápido), la **dirección pública** del router y el **IPv6 global** de tu
+Linux. El camino que funcione se vuelve el preferido, y el hub avisa a
+la app cuando la IP pública cambia.
 
 ## Primeros pasos
 
@@ -84,7 +93,8 @@ envía a internet.
 
 - Máquina Linux con **Node.js 20 o más nuevo** (para el hub y la CLI)
 - Teléfono Android con **Android 8.0 (API 26) o más nuevo**
-- Ambos dispositivos en la **misma red Wi-Fi**
+- Para recibir avisos **fuera de casa**: un router con **UPnP activado**
+  (la mayoría ya lo trae activado) e IP pública o IPv6 en tu conexión
 
 ### 1. Ejecuta el hub en Linux
 
@@ -182,15 +192,20 @@ y específico, y nunca ningún secreto en el mensaje.
 
 - **Token aleatorio de 32 bytes**, generado en la primera ejecución; los
   archivos de configuración se escriben con permisos `600`.
-- El hub escucha en la red local y exige `Authorization: Bearer` en cada
-  ruta de datos; el WebSocket valida el token antes de enviar cualquier
-  cosa.
-- **No hay TLS en el MVP.** Para llegar al hub desde fuera de la red
-  local, ponlo detrás de Tailscale/WireGuard o de un proxy HTTPS; la app
-  acepta direcciones `https://` y usa `wss://` automáticamente.
-- El panel guarda el token en el `localStorage` del origen local. No
-  abras el panel en redes públicas y nunca compartas tu enlace de
-  vinculación: lleva el token.
+- El hub escucha en la red local **y** en el camino de fuera que abre el
+  router, y exige `Authorization: Bearer` en cada ruta de datos; el
+  WebSocket valida el token antes de enviar cualquier cosa.
+- **Bloqueo de fuerza bruta**: después de 10 intentos de token errados en
+  10 minutos, la IP queda bloqueada por 10 minutos (HTTP y WebSocket).
+- **No hay TLS en el MVP.** Conectado desde fuera, el token y los
+  mensajes viajan en texto plano por internet — un observador en el
+  camino (proveedor, Wi-Fi público) puede leerlos. No envíes secretos por
+  el canal (el `AGENTS.md` ya se lo pide a los agentes) y, si quieres
+  cifrado de punta a punta, pon el hub detrás de tu propio proxy HTTPS;
+  la app acepta direcciones `https://` y usa `wss://` automáticamente.
+- El panel guarda el token en el `localStorage` del origen local. Nunca
+  compartas tu enlace de vinculación: lleva el token, incluido el del
+  acceso desde fuera.
 
 ## Estructura del repositorio
 
@@ -228,8 +243,13 @@ Enviar una etiqueta que empiece con `v` publica el APK como
   app te guía para eximirla de la optimización de batería.
 - Después de reiniciar tu teléfono, abre Acabei una vez para reiniciar el
   servicio en primer plano.
-- El hub recurre a `localhost` cuando no hay interfaz de red; la app
-  necesita la IP de la red local.
+- **El acceso desde fuera depende del router**: si el UPnP está
+  desactivado o tu operadora usa CGNAT sin IPv6, el camino de fuera no
+  existe y la app sigue funcionando en casa. El panel explica el motivo,
+  sin engañar.
+- Si la IP pública cambia mientras estás fuera **y** tu Linux no tiene
+  IPv6, la app reconecta desde fuera solo cuando vuelvas a la red de
+  casa (en la red local actualiza la dirección al instante).
 - Sin TLS integrado (ver [Seguridad](#seguridad)).
 - El historial es local: hasta 500 notificaciones en el hub y 200 en el
   teléfono.
@@ -238,12 +258,16 @@ Enviar una etiqueta que empiece con `v` publica el APK como
 
 **¿Necesito una cuenta o un servidor en internet?**
 No. El hub se ejecuta en tu máquina Linux y el teléfono habla con él
-directamente por tu red Wi-Fi.
+directamente. Para el acceso desde fuera, el único intermediario es
+**tu propio router**, que abre el puerto vía UPnP — ningún servicio de
+terceros en el camino.
 
 **¿Funciona fuera de mi red doméstica?**
-No directamente: el hub es un servicio de red local sin TLS integrado.
-Ponlo detrás de Tailscale/WireGuard o de un proxy HTTPS y la app se
-conectará por `https://`/`wss://`.
+Sí. El hub descubre la IP pública y le pide al router que mapee un
+puerto (UPnP); la app recibe esa dirección en la vinculación y prueba la
+red local, la dirección pública y el IPv6, en ese orden. Si el UPnP está
+desactivado o tu conexión está detrás de CGNAT sin IPv6, el acceso desde
+fuera queda indisponible — el panel explica el motivo.
 
 **¿Qué agentes pueden usarlo?**
 Cualquier agente o script que pueda ejecutar un comando en la terminal.
@@ -258,8 +282,8 @@ lleguen al instante y no cuando al sistema le apetezca.
 
 <div align="center">
 
-Hecho para la red local, con el aspecto de Android 15 y sin nadie en el
-medio del camino.
+Hecho para la red de casa y para fuera de ella, con el aspecto de
+Android 15 y sin nadie en el medio del camino.
 
 Los componentes y fuentes de terceros están acreditados en
 [`THIRD_PARTY.md`](THIRD_PARTY.md).

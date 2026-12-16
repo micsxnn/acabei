@@ -22,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.WebSocket
 import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.util.Backoff
@@ -29,7 +30,7 @@ import com.micaelsan.acabei.util.Backoff
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data object Connecting : ConnectionState
-    data object Connected : ConnectionState
+    data class Connected(val remote: Boolean) : ConnectionState
     data class Error(val message: String) : ConnectionState
 }
 
@@ -74,8 +75,36 @@ class AcabeiRepository(context: Context) {
     private val _incomingUpdates = MutableSharedFlow<UpdateInfo>(extraBufferCapacity = 4)
     val incomingUpdates = _incomingUpdates.asSharedFlow()
 
+    // estado do acesso de fora conforme o hub relata (ativo, bloqueado, motivo…)
+    private val _remote = MutableStateFlow<RemoteInfo?>(null)
+    val remote: StateFlow<RemoteInfo?> = _remote.asStateFlow()
+
     private var socket: WebSocket? = null
     private var connectionJob: Job? = null
+    // último endpoint que funcionou; preferido na próxima tentativa
+    @Volatile private var activeUrl: String? = null
+    // IPv6 global que o hub anuncia (não precisa de mapeamento no roteador)
+    @Volatile private var ipv6Url: String? = null
+    // memória de falha por endpoint: tenta primeiro o que não falhou recentemente
+    private val recentFailures = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun hubPort(url: String): Int =
+        runCatching { java.net.URI(url).port }.getOrNull()?.takeIf { it > 0 } ?: 4747
+
+    private fun applyRemoteInfo(info: RemoteInfo) {
+        _remote.value = info
+        val publicUrl = info.publicUrl?.takeIf { it.isNotBlank() }
+        if (publicUrl != null) {
+            scope.launch {
+                val current = settingsStore.settings.first()
+                if (current.publicUrl != publicUrl) {
+                    updateSettings { it.copy(publicUrl = publicUrl) }
+                }
+            }
+        }
+        val address = info.ipv6.firstOrNull { it.isNotBlank() }
+        ipv6Url = address?.let { "http://[$it]:${hubPort(_settings.value?.serverUrl.orEmpty())}" }
+    }
 
     init {
         scope.launch {
@@ -117,31 +146,84 @@ class AcabeiRepository(context: Context) {
                     return@launch
                 }
 
-                _connection.value = ConnectionState.Connecting
-                val closed = CompletableDeferred<String?>()
-                val ws = client.openSocket(
-                    settings = current,
-                    onOpen = {
-                        attempt = 0
-                        _connection.value = ConnectionState.Connected
-                    },
-                    onMessage = ::handleMessage,
-                    onClosed = { reason -> closed.complete(reason) },
-                )
-                socket = ws
-                val reason = closed.await()
-                socket = null
+                val candidates = endpointCandidates(current)
+                var connectedUrl: String? = null
+                for (url in candidates) {
+                    _connection.value = ConnectionState.Connecting
+                    val opened = CompletableDeferred<Boolean>()
+                    val closed = CompletableDeferred<String?>()
+                    val ws = client.openSocket(
+                        settings = current.withEndpoint(url),
+                        onOpen = {
+                            attempt = 0
+                            opened.complete(true)
+                            activeUrl = url
+                            recentFailures.clear()
+                            _connection.value = ConnectionState.Connected(remote = url != current.serverUrl)
+                        },
+                        onMessage = ::handleMessage,
+                        onClosed = { reason -> closed.complete(reason) },
+                    )
+                    socket = ws
 
-                if (reason == "auth") {
-                    _connection.value = ConnectionState.Error("O hub recusou o token.")
+                    // espera abrir (ou falhar rápido): se o caminho está
+                    // morto, parte para o próximo candidato na hora
+                    val didOpen = withTimeoutOrNull(OPEN_TIMEOUT_MS) {
+                        kotlinx.coroutines.selects.select<Boolean> {
+                            opened.onAwait { true }
+                            closed.onAwait { false }
+                        }
+                    } ?: false
+                    if (!didOpen) {
+                        socket = null
+                        recentFailures[url] = System.currentTimeMillis()
+                        runCatching { ws.cancel() }
+                        continue
+                    }
+
+                    // abriu: fica vivo até cair
+                    val reason = closed.await()
+                    socket = null
+                    connectedUrl = url
+
+                    if (reason == "auth") {
+                        _connection.value = ConnectionState.Error("O hub recusou o token.")
+                        return@launch
+                    }
+                    break
+                }
+
+                if (!isActive) break
+                if (connectedUrl == null && candidates.isEmpty()) {
+                    _connection.value = ConnectionState.Disconnected
                     return@launch
                 }
-                if (!isActive) break
                 _connection.value = ConnectionState.Disconnected
                 delay(Backoff.delayMs(attempt) + Random.nextLong(0, 500))
                 attempt += 1
             }
         }
+    }
+
+    // ordem de tentativa: rede local, depois o endereço público do roteador,
+    // depois IPv6 global — quem falhou há pouco vai para o fim da fila
+    private fun endpointCandidates(current: AcabeiSettings): List<String> {
+        val lan = current.serverUrl
+        val urls = mutableListOf(lan)
+        if (current.publicUrl.isNotBlank() && current.publicUrl != lan) urls.add(current.publicUrl)
+        ipv6Url?.takeIf { it.isNotBlank() && it !in urls }?.let { urls.add(it) }
+        return urls.distinct().sortedBy { recentFailures[it] ?: 0L }
+    }
+
+    private fun AcabeiSettings.withEndpoint(url: String): AcabeiSettings =
+        if (url.isBlank() || url == serverUrl) this else copy(serverUrl = url)
+
+    // quando conectado por fora, todas as chamadas HTTP saem pelo caminho vivo
+    private suspend fun resolvedSettings(): AcabeiSettings =
+        settingsStore.settings.first().withEndpoint(activeUrl.orEmpty())
+
+    companion object {
+        private const val OPEN_TIMEOUT_MS = 10_000L
     }
 
     fun disconnect() {
@@ -157,7 +239,7 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun refresh() {
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (!current.isConfigured) return
         val state = client.fetchState(current)
         val merged = EventMerge.merge(_events.value, state.events)
@@ -166,11 +248,12 @@ class AcabeiRepository(context: Context) {
         _messages.value = mergeMessages(_messages.value, state.messages)
         _agent.value = state.agent
         _chatSupported.value = state.features.contains("messages")
+        state.remote?.let { applyRemoteInfo(it) }
         runCatching { checkForUpdate() }
     }
 
     suspend fun checkForUpdate() {
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (!current.isConfigured) return
         val info = client.fetchUpdate(current)
         if (info == null) {
@@ -206,14 +289,14 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun clearHistory() {
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (current.isConfigured) client.clearEvents(current)
         _events.value = emptyList()
         eventStore.save(emptyList())
     }
 
     suspend fun sendMessage(text: String, quote: ChatQuote? = null) {
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (!current.isConfigured) throw IllegalStateException("hub não configurado")
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -238,7 +321,7 @@ class AcabeiRepository(context: Context) {
 
     suspend fun retryMessage(message: ChatMessage) {
         val key = message.clientId ?: message.id
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (!current.isConfigured) throw IllegalStateException("hub não configurado")
         _messages.value = _messages.value.map {
             if ((it.clientId ?: it.id) == key) it.copy(status = MessageStatus.Sending) else it
@@ -253,7 +336,7 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun clearConversation() {
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (current.isConfigured) client.clearMessages(current)
         _messages.value = emptyList()
         _chatSeenAt.value = System.currentTimeMillis()
@@ -294,7 +377,7 @@ class AcabeiRepository(context: Context) {
     }
 
     fun markRead(id: String) {
-        val current = _settings.value ?: return
+        val current = _settings.value?.withEndpoint(activeUrl.orEmpty()) ?: return
         val readAt = Instant.now().toString()
         val updated = EventMerge.markRead(_events.value, id, readAt)
         _events.value = updated
@@ -305,7 +388,7 @@ class AcabeiRepository(context: Context) {
     }
 
     suspend fun sendTest(kind: EventKind) {
-        val current = settingsStore.settings.first()
+        val current = resolvedSettings()
         if (!current.isConfigured) return
         val title = if (kind == EventKind.Attention) "Preciso de você" else "Teste do Acabei"
         val message = if (kind == EventKind.Attention) {
@@ -331,7 +414,9 @@ class AcabeiRepository(context: Context) {
                 if (message.features.isNotEmpty()) {
                     _chatSupported.value = message.features.contains("messages")
                 }
+                message.remote?.let { applyRemoteInfo(it) }
             }
+            "remote" -> message.remote?.let { applyRemoteInfo(it) }
             "event" -> {
                 val event = message.event ?: return
                 val existed = _events.value.any { it.id == event.id }

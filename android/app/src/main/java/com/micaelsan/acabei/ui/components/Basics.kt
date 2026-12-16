@@ -73,7 +73,7 @@ fun StatusPill(state: ConnectionState) {
         label = "status-color",
     )
     val label = when (state) {
-        is ConnectionState.Connected -> "ao vivo"
+        is ConnectionState.Connected -> if (state.remote) "ao vivo · remoto" else "ao vivo"
         is ConnectionState.Connecting -> "conectando"
         is ConnectionState.Error -> "atenção"
         else -> "sem conexão"

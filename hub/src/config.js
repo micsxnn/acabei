@@ -32,7 +32,8 @@ export function loadConfig({ dir = process.env.ACABEI_HOME || defaultConfigDir()
     token: env.ACABEI_TOKEN || cfg.token,
     notify: env.ACABEI_NO_NOTIFY === '1' ? false : cfg.notify !== false,
     bind: cfg.bind || '0.0.0.0',
-    version: '1.1.1',
+    upnp: env.ACABEI_NO_UPNP === '1' ? false : cfg.upnp !== false,
+    version: '1.2.0',
   };
 }
 

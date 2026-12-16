@@ -198,6 +198,7 @@ fun ScannerScreen(
                     current.copy(
                         serverUrl = pairing.serverUrl,
                         token = pairing.token,
+                        publicUrl = pairing.publicUrl.orEmpty(),
                     ),
                 )
                 AcabeiService.start(context)
