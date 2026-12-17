@@ -7,6 +7,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val appVersionName = "1.3.2"
+
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore/keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -21,7 +23,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 17
-        versionName = "1.3.2"
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -80,13 +82,12 @@ android {
 
 // APK com nome amigável: Acabei_v_1.3.2 (debug sai como Acabei_v_1.3.2-debug)
 val renameApks = tasks.register("renameApks") {
-    val buildDir = layout.buildDirectory
     val outDir = layout.projectDirectory.dir("build/outputs/apk")
     doLast {
         for (variant in listOf("release", "debug")) {
             val source = outDir.dir(variant).file("app-$variant.apk").asFile
             if (!source.exists()) continue
-            val name = "Acabei_v_$versionName" + if (variant == "debug") "-debug.apk" else ".apk"
+            val name = "Acabei_v_$appVersionName" + if (variant == "debug") "-debug.apk" else ".apk"
             source.copyTo(File(source.parentFile, name), overwrite = true)
         }
     }
