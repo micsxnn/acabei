@@ -102,6 +102,45 @@ data class ChatMessage(
 )
 
 @Serializable
+data class QuestionAnswer(
+    val text: String,
+    val optionIndex: Int? = null,
+    val via: String? = null,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class Question(
+    val id: String,
+    val text: String,
+    val options: List<String> = emptyList(),
+    val project: String = "",
+    val source: String = "",
+    val createdAt: String,
+    val expiresAt: String = "",
+    val status: String = "pending",
+    val answer: QuestionAnswer? = null,
+)
+
+@Serializable
+data class QuestionsResponse(
+    val questions: List<Question> = emptyList(),
+)
+
+@Serializable
+data class QuestionResponse(
+    val question: Question,
+    val duplicate: Boolean = false,
+)
+
+@Serializable
+data class AnswerQuestionRequest(
+    val text: String? = null,
+    val optionIndex: Int? = null,
+    val via: String? = null,
+)
+
+@Serializable
 data class AgentPresence(
     val agent: String? = null,
     val active: Boolean = false,
@@ -132,6 +171,7 @@ data class RemoteInfo(
 data class StateResponse(
     val events: List<AcabeiEvent> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
+    val questions: List<Question> = emptyList(),
     val agent: AgentPresence? = null,
     val features: List<String> = emptyList(),
     val remote: RemoteInfo? = null,
@@ -190,6 +230,8 @@ data class WsMessage(
     val event: AcabeiEvent? = null,
     val messages: List<ChatMessage> = emptyList(),
     val message: ChatMessage? = null,
+    val questions: List<Question> = emptyList(),
+    val question: Question? = null,
     val agent: AgentPresence? = null,
     val features: List<String> = emptyList(),
     val remote: RemoteInfo? = null,
@@ -235,9 +277,48 @@ object EventJson {
         return runCatching { json.decodeFromString<MessageResponse>(text).message }.getOrNull()
     }
 
+    fun decodeQuestionResponse(text: String?): QuestionResponse? {
+        if (text.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<QuestionResponse>(text) }.getOrNull()
+    }
+
+    fun encodeAnswer(optionIndex: Int?, via: String? = "app", text: String? = null): String {
+        return json.encodeToString(
+            AnswerQuestionRequest.serializer(),
+            AnswerQuestionRequest(text = text, optionIndex = optionIndex, via = via),
+        )
+    }
+
     fun encodeCreateEvent(request: CreateEventRequest): String {
         return json.encodeToString(CreateEventRequest.serializer(), request)
     }
+}
+
+object QuestionMerge {
+    private const val HISTORY_LIMIT = 50
+
+    fun merge(
+        current: List<Question>,
+        incoming: List<Question>,
+        limit: Int = HISTORY_LIMIT,
+    ): List<Question> {
+        val localById = current.associateBy { it.id }
+        return incoming
+            .map { remote ->
+                val local = localById[remote.id]
+                if (local != null && local.status != "pending" && remote.status == "pending") {
+                    local
+                } else {
+                    remote
+                }
+            }
+            .distinctBy { it.id }
+            .sortedBy { it.createdAt }
+            .takeLast(limit)
+    }
+
+    fun pending(questions: List<Question>): List<Question> =
+        questions.filter { it.status == "pending" }
 }
 
 object EventMerge {

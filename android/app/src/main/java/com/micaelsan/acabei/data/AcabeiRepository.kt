@@ -58,6 +58,12 @@ class AcabeiRepository(context: Context) {
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
+    private val _questions = MutableStateFlow<List<Question>>(emptyList())
+    val questions: StateFlow<List<Question>> = _questions.asStateFlow()
+
+    private val _incomingQuestions = MutableSharedFlow<Question>(extraBufferCapacity = 16)
+    val incomingQuestions = _incomingQuestions.asSharedFlow()
+
     private val _agent = MutableStateFlow<AgentPresence?>(null)
     val agent: StateFlow<AgentPresence?> = _agent.asStateFlow()
 
@@ -270,6 +276,7 @@ class AcabeiRepository(context: Context) {
         _events.value = merged
         eventStore.save(merged)
         _messages.value = mergeMessages(_messages.value, state.messages)
+        applyQuestions(state.questions)
         _agent.value = state.agent
         _chatSupported.value = state.features.contains("messages")
         state.remote?.let { applyRemoteInfo(it) }
@@ -381,9 +388,36 @@ class AcabeiRepository(context: Context) {
 
     suspend fun clearConversation() {
         val current = resolvedSettings()
-        if (current.isConfigured) client.clearMessages(current)
+        if (current.isConfigured) {
+            client.clearMessages(current)
+            runCatching { client.clearQuestions(current) }
+        }
         _messages.value = emptyList()
+        _questions.value = _questions.value.filter { it.status == "pending" }
         _chatSeenAt.value = System.currentTimeMillis()
+    }
+
+    suspend fun answerQuestion(
+        questionId: String,
+        text: String? = null,
+        optionIndex: Int? = null,
+        via: String = "app",
+    ): Question {
+        val current = resolvedSettings()
+        if (!current.isConfigured) throw IllegalStateException("hub não configurado")
+        val cleanText = text?.trim()?.takeIf { it.isNotEmpty() }
+        if (optionIndex == null && cleanText == null) {
+            throw IllegalArgumentException("resposta vazia")
+        }
+        val answered = client.answerQuestion(
+            settings = current,
+            questionId = questionId,
+            text = cleanText,
+            optionIndex = optionIndex,
+            via = via,
+        )
+        upsertQuestion(answered)
+        return answered
     }
 
     fun markChatSeen() {
@@ -410,6 +444,29 @@ class AcabeiRepository(context: Context) {
                 (it.clientId == null || it.clientId !in incomingClients)
         }
         return (incoming + localOnly).distinctBy { it.id }.sortedBy { it.createdAt }
+    }
+
+    private fun applyQuestions(incoming: List<Question>) {
+        _questions.value = QuestionMerge.merge(_questions.value, incoming)
+        for (question in incoming) {
+            // o serviço deduplica; repetir pendentes aqui garante que um
+            // processo novo poste a notificação ao receber o snapshot
+            if (question.status == "pending") _incomingQuestions.tryEmit(question)
+        }
+    }
+
+    private fun upsertQuestion(question: Question) {
+        val existing = _questions.value.firstOrNull { it.id == question.id }
+        val chosen = if (
+            existing != null && existing.status != "pending" && question.status == "pending"
+        ) {
+            existing
+        } else {
+            question
+        }
+        _questions.value = (_questions.value.filterNot { it.id == question.id } + chosen)
+            .sortedBy { it.createdAt }
+            .takeLast(50)
     }
 
     private fun upsertMessage(message: ChatMessage) {
@@ -454,6 +511,7 @@ class AcabeiRepository(context: Context) {
                 _events.value = merged
                 scope.launch { eventStore.save(merged) }
                 _messages.value = mergeMessages(_messages.value, message.messages)
+                applyQuestions(message.questions)
                 _agent.value = message.agent
                 if (message.features.isNotEmpty()) {
                     _chatSupported.value = message.features.contains("messages")
@@ -504,6 +562,16 @@ class AcabeiRepository(context: Context) {
             "agent" -> _agent.value = message.agent
             "messages-cleared" -> {
                 _messages.value = emptyList()
+            }
+            "question" -> {
+                val question = message.question ?: return
+                upsertQuestion(question)
+                if (question.status == "pending") _incomingQuestions.tryEmit(question)
+            }
+            "question-answered", "question-expired" ->
+                message.question?.let { upsertQuestion(it) }
+            "questions-cleared" -> {
+                _questions.value = _questions.value.filter { it.status == "pending" }
             }
             "clear" -> {
                 _events.value = emptyList()

@@ -82,6 +82,30 @@ class AcabeiClient(
         http.newCall(request).execute().use { response -> response.requireSuccess() }
     }
 
+    suspend fun answerQuestion(
+        settings: AcabeiSettings,
+        questionId: String,
+        text: String? = null,
+        optionIndex: Int? = null,
+        via: String = "app",
+    ): Question = withContext(Dispatchers.IO) {
+        val payload = EventJson.encodeAnswer(optionIndex, via, text)
+        val encodedId = android.net.Uri.encode(questionId)
+        val request = request(settings, "/api/questions/$encodedId/answer")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = response.requireBody()
+            EventJson.decodeQuestionResponse(body)?.question
+                ?: throw IOException("resposta inválida do hub")
+        }
+    }
+
+    suspend fun clearQuestions(settings: AcabeiSettings) = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/questions").delete().build()
+        http.newCall(request).execute().use { response -> response.requireSuccess() }
+    }
+
     suspend fun markRead(settings: AcabeiSettings, id: String) = withContext(Dispatchers.IO) {
         val request = request(settings, "/api/events/$id/read")
             .post(ByteArray(0).toRequestBody(null))
