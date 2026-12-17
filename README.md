@@ -28,6 +28,7 @@ subscription, nobody in the middle.
 
 - [Why Acabei](#why-acabei)
 - [How it works](#how-it-works)
+- [Ask — question with an answer (1.3)](#ask--question-with-an-answer-13)
 - [Getting started](#getting-started)
 - [CLI reference](#cli-reference)
 - [Using it from an agent](#using-it-from-an-agent)
@@ -46,6 +47,7 @@ a channel that never leaves your own network:
 | | |
 | --- | --- |
 | **Two kinds of notice** | A quiet heads-up when a task finishes, and an interrupting `--attention` alert when the agent needs a decision from you. |
+| **Ask with an answer** | The agent asks from your phone and waits: you answer with one tap on the notification (or by typing right there) and it keeps going on its own — new in 1.3. |
 | **Fully local** | Hub, dashboard, and history live on your Linux machine. No relay, no account, no external service. |
 | **Works away from home** | The hub asks **your own router** (UPnP) to open a port and discovers the public IP on its own. The phone connects over mobile data, at work, or on any network — the only middleman is still your router. |
 | **One-line CLI** | Any agent or script can notify you with a single command: `acabei "done"`. |
@@ -86,6 +88,26 @@ service. The app tries, in order: **local network** (fastest), the
 router's **public address**, and the Linux machine's **global IPv6**.
 Whatever works becomes the preferred path, and the hub tells the app when
 the public IP changes.
+
+## Ask — question with an answer (1.3)
+
+When the agent needs a decision, it can **ask and wait** instead of only
+notifying:
+
+```bash
+acabei ask "Delete the old branch?" --options "Go ahead,Leave it" --timeout 15m
+```
+
+The question arrives as an interactive notification on the phone: up to
+**2 option buttons** and an inline **reply field**, without opening the
+app. The answer goes straight back to the agent, which continues on its
+own. If nobody answers before the deadline, the question expires (exit
+code 2 in the CLI) and the agent follows the safe path.
+
+On the **Conversation** screen, question and answer appear interleaved
+with messages; while a question is pending, the message field answers it,
+and the options are also buttons on the bubble. MCP and OpenCode expose the
+same as `acabei_ask`; see [docs/integrations.md](docs/integrations.md).
 
 ## Getting started
 
@@ -164,6 +186,9 @@ acabei say "..."     # send a message to the agent
 acabei inbox         # agent: take and acknowledge messages
 acabei reply <id> "..."  # agent: reply
 acabei messages      # conversation history
+acabei ask "question?" --options "A,B" --timeout 15m
+                     # agent: ask and wait for the answer (exit 2 on timeout)
+acabei questions     # latest questions and answers
 ```
 
 | Option | What it does |
@@ -172,6 +197,8 @@ acabei messages      # conversation history
 | `--title <text>` | Sets the notification title. |
 | `--project <name>` | Tags the notification with a project name. |
 | `--source <name>` | Tags the notification with the agent or tool that sent it. |
+| `--options "A,B"` | Up to 2 options rendered as notification buttons for `ask`. |
+| `--timeout <time>` | `ask` deadline: `90s`, `15m`, `1h`, or seconds (default `15m`). |
 
 ## Conversation (1.1)
 
@@ -187,23 +214,28 @@ hub and the app (the notice feed is untouched).
 The purple badge is honest: **queued → delivered → replied**. A reply only
 exists when the agent calls `acabei_reply`/`acabei reply`; no text is
 invented. One conversation per hub and one active agent at a time in 1.1.
+In 1.3, pending agent questions also show up in the Conversation (see
+[Ask](#ask--question-with-an-answer-13)).
 
 See [docs/integrations.md](docs/integrations.md) for MCP, CLI and OpenCode
 configuration.
 
 ## Updates
 
-The hub serves a version manifest at `/api/update`. When the installed app
-is older, it shows an **update card** and sends one notification per version.
-The download opens `/apk`, served by the same hub. Bump
-`android/app/build.gradle.kts` and `hub/update.json` when releasing.
+The hub serves a version manifest at `/api/update`, and the app also checks
+the latest GitHub release directly (at most once an hour). When the
+installed app is older, it shows an **update card** and sends one
+notification per version. The download opens `/apk`, served by the same
+hub. Bump `android/app/build.gradle.kts` and `hub/update.json` and push a
+`vX.Y.Z` tag when releasing.
 
 ## Custom sounds
 
 Notifications use the three chimes in `android/app/src/main/res/raw/`
 (completed, attention, reply). Android does not allow changing a channel's
 sound after creation, so 1.1 creates `done_v2`, `attention_v2`,
-`messages_v1` and `updates_v1`. The **Sound** switch is in Settings.
+`messages_v1`, `updates_v1` and, in 1.3, `questions_v1` (questions use the
+attention chime). The **Sound** switch is in Settings.
 
 ## Using it from an agent
 
@@ -213,7 +245,10 @@ Ask your agent to call the CLI when it finishes. Example instructions:
 When you complete a long task, run:
   acabei --project my-project --source opencode "done: <summary>"
 
-If you need a decision from me, run:
+If you need a decision from me and can wait, ask and wait for the answer:
+  acabei ask --project my-project --options "Yes,No" --timeout 15m "<the question>"
+
+If it is just a notice with no answer needed:
   acabei --attention --title "I need you" "<the question>"
 ```
 

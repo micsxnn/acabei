@@ -46,6 +46,7 @@ Acabei cierra esa brecha con un canal que nunca sale de tu propia red:
 | | |
 | --- | --- |
 | **Dos tipos de aviso** | Un aviso discreto cuando una tarea termina y una alerta que interrumpe, con `--attention`, cuando el agente necesita una decisión tuya. |
+| **Pregunta con respuesta** | El agente pregunta desde tu teléfono y espera: respondes con un toque en la notificación (o escribiendo allí) y él sigue solo — nuevo en la 1.3. |
 | **Totalmente local** | El hub, el panel y el historial viven en tu máquina Linux. Sin relay, sin cuenta, sin servicio externo. |
 | **Funciona fuera de casa** | El hub le pide a **tu propio router** (UPnP) que abra un puerto y descubre la IP pública por su cuenta. El teléfono se conecta por datos móviles, en el trabajo o en cualquier red — el único intermediario sigue siendo tu router. |
 | **CLI de una línea** | Cualquier agente o script puede avisarte con un solo comando: `acabei "terminé"`. |
@@ -162,6 +163,9 @@ acabei status        # estado del hub
 acabei pair          # imprime el enlace acabei:// de vinculación
 acabei dashboard     # abre el panel en el navegador
 acabei read-all      # marca todo como leído
+acabei ask "pregunta?" --options "A,B" --timeout 15m
+                     # agente: pregunta y espera la respuesta (exit 2 si expira)
+acabei questions     # últimas preguntas y respuestas
 ```
 
 | Opción | Qué hace |
@@ -170,6 +174,23 @@ acabei read-all      # marca todo como leído
 | `--title <texto>` | Define el título de la notificación. |
 | `--project <nombre>` | Etiqueta la notificación con el nombre de un proyecto. |
 | `--source <nombre>` | Etiqueta la notificación con el agente o la herramienta que la envió. |
+| `--options "A,B"` | Hasta 2 opciones que se vuelven botones de la notificación del `ask`. |
+| `--timeout <tiempo>` | Plazo del `ask`: `90s`, `15m`, `1h` o segundos (por defecto `15m`). |
+
+## Preguntar con respuesta (1.3)
+
+El agente puede preguntar y esperar tu respuesta:
+
+```bash
+acabei ask "¿Borro la rama vieja?" --options "Sí,Borra no" --timeout 15m
+```
+
+La pregunta llega como notificación interactiva con hasta 2 botones de
+opción y un campo para responder sin abrir la app. La respuesta vuelve al
+momento al agente, que continúa solo; si nadie responde antes del plazo,
+la pregunta expira y el agente sigue por el camino seguro. En la pantalla
+Conversación la pregunta y la respuesta aparecen intercaladas con los
+mensajes. MCP y OpenCode ofrecen lo mismo como `acabei_ask`.
 
 ## Uso desde un agente
 

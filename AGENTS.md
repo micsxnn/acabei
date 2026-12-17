@@ -12,6 +12,20 @@ acabei --project acabei --source opencode "terminei: <resumo curto do que foi fe
 
 ## Quando precisar de uma decisão ou de atenção
 
+Se puder esperar a resposta para continuar, pergunte pelo Acabei Ask:
+
+```bash
+acabei ask --project acabei --source opencode --options "Sim,Não" --timeout 15m "Apago a branch antiga?"
+```
+
+O comando fica bloqueado até o dono responder pelo celular — um toque na
+notificação (até 2 opções) ou texto digitado direto nela — e imprime a
+resposta no stdout (exit 0). Se expirar (exit 2), siga pelo caminho seguro
+e avise o que decidiu. No MCP use `acabei_ask`; no OpenCode a ferramenta
+`acabei_ask` já está registrada.
+
+Se não puder esperar (só um aviso, sem resposta):
+
 ```bash
 acabei --attention --title "Preciso de você" "<pergunta objetiva>"
 ```
@@ -23,6 +37,8 @@ acabei --attention --title "Preciso de você" "<pergunta objetiva>"
 - Se o comando falhar porque o hub está fora, siga a tarefa e mencione a
   falha no resultado final; não fique tentando em loop.
 - Nunca coloque segredos, tokens ou dados sensíveis na mensagem.
+- Nunca invente uma resposta do dono: se o `ask` expirar ou falhar, decida
+  pelo caminho mais seguro e conte no aviso final.
 
 ## Conversa
 

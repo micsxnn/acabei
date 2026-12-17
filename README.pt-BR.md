@@ -28,6 +28,7 @@ sem mensalidade e sem ninguém no meio do caminho.
 
 - [Por que o Acabei](#por-que-o-acabei)
 - [Como funciona](#como-funciona)
+- [Pergunta com resposta (1.3)](#pergunta-com-resposta-13)
 - [Começar](#começar)
 - [Referência do CLI](#referência-do-cli)
 - [Uso pelo agente](#uso-pelo-agente)
@@ -46,6 +47,7 @@ Acabei fecha essa lacuna com um canal que nunca sai da sua própria rede:
 | | |
 | --- | --- |
 | **Dois tipos de aviso** | Um aviso discreto quando a tarefa termina e um alerta que interrompe, com `--attention`, quando o agente precisa de uma decisão sua. |
+| **Pergunta com resposta** | O agente pergunta pelo celular e espera: você responde num toque na notificação (ou digitando nela) e ele continua sozinho — na 1.3. |
 | **Totalmente local** | Hub, painel e histórico ficam no seu Linux. Sem relay, sem conta, sem serviço externo. |
 | **Funciona fora de casa** | O hub pede ao **seu próprio roteador** (UPnP) para abrir uma porta e descobre o IP público sozinho. O celular conecta em 4G, no trabalho ou em qualquer rede — o único intermediário continua sendo o seu roteador. |
 | **CLI de uma linha** | Qualquer agente ou script avisa você com um único comando: `acabei "terminei"`. |
@@ -85,6 +87,27 @@ nenhum serviço externo. O app tenta, nesta ordem: **rede local** (mais
 rápido), **endereço público** do roteador e **IPv6 global** do Linux.
 Qualquer caminho que funcionar vira o preferido, e o hub avisa o app
 quando o IP público muda.
+
+## Pergunta com resposta (1.3)
+
+Quando o agente precisa de uma decisão, ele pode **perguntar e esperar** em
+vez de só avisar:
+
+```bash
+acabei ask "Apago a branch antiga?" --options "Pode apagar,Não mexe" --timeout 15m
+```
+
+A pergunta chega como notificação interativa no celular: até **2 botões de
+opção** e um campo para **responder digitando** direto na notificação, sem
+abrir o app. A resposta volta na hora para o agente, que continua a tarefa
+sozinho. Sem resposta até o prazo, a pergunta expira (exit code 2 no CLI) e
+o agente segue pelo caminho seguro.
+
+Na tela **Conversa**, a pergunta e a resposta aparecem intercaladas com as
+mensagens; enquanto há pergunta pendente, o próprio campo de mensagem
+responde a ela, e as opções também viram botões na bolha. O mesmo está
+disponível no MCP e no OpenCode como `acabei_ask`; veja
+[docs/integrations.md](docs/integrations.md).
 
 ## Começar
 
@@ -162,6 +185,9 @@ acabei say "..."     # manda uma mensagem ao agente
 acabei inbox         # agente: pega e confirma mensagens
 acabei reply <id> "..."  # agente: responde
 acabei messages      # histórico da conversa
+acabei ask "pergunta?" --options "A,B" --timeout 15m
+                     # agente: pergunta e espera a resposta (exit 2 se expirar)
+acabei questions     # últimas perguntas e respostas
 ```
 
 | Opção | O que faz |
@@ -170,6 +196,8 @@ acabei messages      # histórico da conversa
 | `--title <texto>` | Define o título do aviso. |
 | `--project <nome>` | Marca o aviso com o nome do projeto. |
 | `--source <nome>` | Marca o aviso com o agente ou ferramenta que enviou. |
+| `--options "A,B"` | Até 2 opções que viram botões na notificação do `ask`. |
+| `--timeout <tempo>` | Prazo do `ask`: `90s`, `15m`, `1h` ou segundos (padrão `15m`). |
 
 ## Conversa (1.1)
 
@@ -184,23 +212,28 @@ conversa no hub e no app (o mural de avisos não é afetado).
 
 O selo é honesto: **na fila → entregue → respondida**. A resposta só existe
 quando o agente chama `acabei_reply`/`acabei reply`; nenhum texto é
-inventado. Uma conversa por hub e um agente ativo por vez no 1.1.
+inventado. Uma conversa por hub e um agente ativo por vez no 1.1. Na 1.3,
+perguntas pendentes do agente também aparecem na Conversa (veja
+[Pergunta com resposta](#pergunta-com-resposta-13)).
 
 Veja [docs/integrations.md](docs/integrations.md) para MCP, CLI e OpenCode.
 
 ## Atualizações
 
-O hub publica um manifesto em `/api/update`. Quando o app instalado está
-velho, ele mostra um **card de atualização** e manda uma notificação por
-versão. O download abre o `/apk` do próprio hub. Ao lançar, suba
-`android/app/build.gradle.kts` e `hub/update.json`.
+O hub publica um manifesto em `/api/update` e o app também consulta a
+última release direto no GitHub (no máximo uma vez por hora). Quando o app
+instalado está velho, ele mostra um **card de atualização** e manda uma
+notificação por versão. O download abre o `/apk` do próprio hub. Ao
+lançar, suba `android/app/build.gradle.kts` e `hub/update.json` e crie a
+tag `vX.Y.Z`.
 
 ## Sons personalizados
 
 As notificações usam os três chimes em `android/app/src/main/res/raw/`
 (concluído, atenção e resposta). O Android não deixa trocar o som de um
 canal depois de criado, então a 1.1 cria `done_v2`, `attention_v2`,
-`messages_v1` e `updates_v1`. O switch **Som** fica nos Ajustes.
+`messages_v1`, `updates_v1` e, na 1.3, `questions_v1` (perguntas usam o
+chime de atenção). O switch **Som** fica nos Ajustes.
 
 ## Uso pelo agente
 
@@ -210,7 +243,10 @@ Peça ao agente para chamar o CLI ao terminar. Exemplos de instrução:
 Ao concluir uma tarefa longa, rode:
   acabei --project meu-projeto --source opencode "terminei: <resumo>"
 
-Se precisar de uma decisão minha, rode:
+Se precisar de uma decisão minha e puder esperar, pergunte e aguarde a resposta:
+  acabei ask --project meu-projeto --options "Sim,Não" --timeout 15m "<a pergunta>"
+
+Se for só um aviso sem resposta:
   acabei --attention --title "Preciso de você" "<a pergunta>"
 ```
 
