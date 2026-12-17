@@ -126,7 +126,8 @@ el SDK de Android en la máquina de desarrollo:
 1. Descarga el APK de la
    [última versión](https://github.com/micsxnn/acabei/releases), o abre
    [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
-   elige la ejecución más reciente y descarga `acabei-debug-apk` desde
+   elige la ejecución más reciente y descarga `Acabei_v_<versión>-debug.apk` (artefacto
+   `acabei-debug-apk`) desde
    **Artifacts**.
 2. Instala el APK en tu teléfono (permite instalar desde fuentes
    desconocidas).

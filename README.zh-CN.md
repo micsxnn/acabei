@@ -115,7 +115,7 @@ APK **仅在 GitHub Actions 中构建**——开发机器上无需 Gradle 或 An
 
 1. 从[最新版本](https://github.com/micsxnn/acabei/releases)下载 APK，或者打开
    [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml)，
-   选择最新一次运行，并从 **Artifacts** 下载 `acabei-debug-apk`。
+   选择最新一次运行，并从 **Artifacts** 下载 `Acabei_v_<版本>-debug.apk`（artifact `acabei-debug-apk`）。
 2. 在手机上安装 APK（允许安装来自未知来源的应用）。
 3. 在 hub 面板中打开**配对你的手机**，将 Android 摄像头对准二维码。
    `acabei://pair?...` 链接会打开已完成配置的应用。你也可以在

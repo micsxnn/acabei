@@ -43,9 +43,15 @@ object UpdateCheck {
 
     fun toUpdateInfo(release: GithubRelease): UpdateInfo? {
         val version = cleanVersion(release.tagName) ?: return null
-        val url = release.assets
-            .firstOrNull { it.name?.endsWith(".apk", ignoreCase = true) == true }
-            ?.browserDownloadUrl
+        // nome novo (Acabei_v_<versão>.apk) tem preferência; releases antigas
+        // ainda têm app-release.apk e continuam funcionando
+        val apkAssets = release.assets.filter {
+            val name = it.name.orEmpty()
+            name.endsWith(".apk", ignoreCase = true) && !it.browserDownloadUrl.isNullOrBlank()
+        }
+        val apk = apkAssets.firstOrNull { it.name?.startsWith("Acabei_v_", ignoreCase = true) == true }
+            ?: apkAssets.firstOrNull()
+        val url = apk?.browserDownloadUrl
             ?: release.htmlUrl
             ?: return null
         return UpdateInfo(

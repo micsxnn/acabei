@@ -148,7 +148,8 @@ needed on the development machine:
 1. Download the APK from the
    [latest release](https://github.com/micsxnn/acabei/releases), or open
    [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
-   pick the latest run, and download `acabei-debug-apk` from **Artifacts**.
+   pick the latest run, and download `Acabei_v_<version>-debug.apk` (from
+   the `acabei-debug-apk` artifact) under **Artifacts**.
 2. Install the APK on your phone (allow installs from unknown sources).
 3. In the hub dashboard, open **Pair your phone**. In the app, tap
    **Scan QR** and point the phone at the code. Address and token are

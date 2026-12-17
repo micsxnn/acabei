@@ -147,7 +147,8 @@ máquina de desenvolvimento:
 1. Baixe o APK da
    [última release](https://github.com/micsxnn/acabei/releases) ou abra
    [Actions → Android CI](https://github.com/micsxnn/acabei/actions/workflows/android.yml),
-   escolha o último run e baixe `acabei-debug-apk` em **Artifacts**.
+   escolha o último run e baixe `Acabei_v_<versão>-debug.apk` (artifact
+   `acabei-debug-apk`) em **Artifacts**.
 2. Instale o APK no celular (permita instalar de fonte desconhecida).
 3. No painel do hub, abra **Parear o celular**. No app, toque em
    **Escanear QR** e aponte para o código. Endereço e token são

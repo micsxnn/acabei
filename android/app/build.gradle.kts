@@ -20,8 +20,8 @@ android {
         applicationId = "com.micaelsan.acabei"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.3.1"
+        versionCode = 17
+        versionName = "1.3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -75,6 +75,26 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+}
+
+// APK com nome amigável: Acabei_v_1.3.2 (debug sai como Acabei_v_1.3.2-debug)
+val renameApks = tasks.register("renameApks") {
+    val buildDir = layout.buildDirectory
+    val outDir = layout.projectDirectory.dir("build/outputs/apk")
+    doLast {
+        for (variant in listOf("release", "debug")) {
+            val source = outDir.dir(variant).file("app-$variant.apk").asFile
+            if (!source.exists()) continue
+            val name = "Acabei_v_$versionName" + if (variant == "debug") "-debug.apk" else ".apk"
+            source.copyTo(File(source.parentFile, name), overwrite = true)
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "assembleRelease" || name == "assembleDebug") {
+        finalizedBy(renameApks)
     }
 }
 

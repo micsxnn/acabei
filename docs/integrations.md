@@ -178,4 +178,4 @@ Ao publicar uma versão:
 1. suba `versionCode`/`versionName` em `android/app/build.gradle.kts`;
 2. atualize `hub/update.json` com a mesma versão e notas;
 3. crie a tag `vX.Y.Z` e faça push (o CI gera o APK de release);
-4. baixe o `app-release.apk` para `dist/` (o `/apk` serve esse arquivo).
+4. baixe o `Acabei_v_<versão>.apk` para `dist/app-release.apk` (o `/apk` serve esse arquivo com o nome `acabei.apk`).

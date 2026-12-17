@@ -78,7 +78,7 @@ class UpdateCheckTest {
             body = "- Uma nota",
             assets = listOf(
                 GithubAsset(name = "source.zip", browserDownloadUrl = "https://github.com/micsxnn/acabei/releases/download/v1.3.0/source.zip"),
-                GithubAsset(name = "app-release.apk", browserDownloadUrl = "https://github.com/micsxnn/acabei/releases/download/v1.3.0/app-release.apk"),
+                GithubAsset(name = "Acabei_v_1.3.0.apk", browserDownloadUrl = "https://github.com/micsxnn/acabei/releases/download/v1.3.0/Acabei_v_1.3.0.apk"),
             ),
         )
         val info = UpdateCheck.toUpdateInfo(release)!!
@@ -86,10 +86,37 @@ class UpdateCheckTest {
         assertEquals(10300, info.versionCode)
         assertEquals(listOf("Uma nota"), info.notes)
         assertEquals(
-            "https://github.com/micsxnn/acabei/releases/download/v1.3.0/app-release.apk",
+            "https://github.com/micsxnn/acabei/releases/download/v1.3.0/Acabei_v_1.3.0.apk",
             info.url,
         )
         assertEquals("2026-12-20T12:00:00Z", info.publishedAt)
+    }
+
+    @Test
+    fun picks_versioned_apk_over_legacy_name_and_falls_back_to_any_apk() {
+        val both = GithubRelease(
+            tagName = "v1.3.2",
+            htmlUrl = "https://github.com/micsxnn/acabei/releases/tag/v1.3.2",
+            assets = listOf(
+                GithubAsset(name = "app-release.apk", browserDownloadUrl = "https://github.com/micsxnn/acabei/releases/download/v1.3.2/app-release.apk"),
+                GithubAsset(name = "Acabei_v_1.3.2.apk", browserDownloadUrl = "https://github.com/micsxnn/acabei/releases/download/v1.3.2/Acabei_v_1.3.2.apk"),
+            ),
+        )
+        assertEquals(
+            "https://github.com/micsxnn/acabei/releases/download/v1.3.2/Acabei_v_1.3.2.apk",
+            UpdateCheck.toUpdateInfo(both)?.url,
+        )
+        val legacy = GithubRelease(
+            tagName = "v1.2.5",
+            htmlUrl = "https://github.com/micsxnn/acabei/releases/tag/v1.2.5",
+            assets = listOf(
+                GithubAsset(name = "app-release.apk", browserDownloadUrl = "https://github.com/micsxnn/acabei/releases/download/v1.2.5/app-release.apk"),
+            ),
+        )
+        assertEquals(
+            "https://github.com/micsxnn/acabei/releases/download/v1.2.5/app-release.apk",
+            UpdateCheck.toUpdateInfo(legacy)?.url,
+        )
     }
 
     @Test
