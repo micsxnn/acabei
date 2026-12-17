@@ -26,6 +26,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.WebSocket
 import com.micaelsan.acabei.BuildConfig
 import com.micaelsan.acabei.util.Backoff
+import com.micaelsan.acabei.util.Pairing
+import java.util.concurrent.TimeUnit
 
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
@@ -40,6 +42,16 @@ class AcabeiRepository(context: Context) {
     private val eventStore = EventStore(appContext)
     private val updateStore = UpdateStore(appContext)
     private val client = AcabeiClient()
+    // verificação de pareamento: falha rápido no caminho que não responde
+    // (ex.: QR com endereço de fora e celular longe da LAN)
+    private val probeClient = AcabeiClient(
+        AcabeiClient.defaultClient().newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build(),
+    )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val settingsMutex = Mutex()
 
@@ -320,6 +332,61 @@ class AcabeiRepository(context: Context) {
             updateSettings { it.copy(lastNotifiedVersion = info.version) }
             _incomingUpdates.tryEmit(info)
         }
+    }
+
+    // pareia só depois de falar de verdade com o hub (token válido e
+    // resposta de estado); a UI mostra conectado ou o motivo do erro
+    suspend fun pair(pairing: Pairing): PairingResult {
+        val current = settingsStore.settings.first()
+        val desired = current.copy(
+            serverUrl = pairing.serverUrl,
+            token = pairing.token,
+            publicUrl = pairing.publicUrl.orEmpty(),
+        )
+        val endpoints = PairingCheck.endpoints(pairing)
+        val failed = mutableListOf<String>()
+        var verified: StateResponse? = null
+        var verifiedUrl: String? = null
+        var lastError: Throwable? = null
+        for (url in endpoints) {
+            try {
+                val state = probeClient.checkHub(desired.copy(serverUrl = url))
+                verified = state
+                verifiedUrl = url
+                break
+            } catch (error: Exception) {
+                lastError = error
+                if (error is HubHttpException && (error.status == 401 || error.status == 403)) break
+                failed.add(url)
+            }
+        }
+        val state = verified
+        val endpoint = verifiedUrl
+        if (state == null || endpoint == null) {
+            return PairingResult.Failure(PairingCheck.failureMessage(lastError))
+        }
+
+        val merged = EventMerge.merge(_events.value, state.events)
+        _events.value = merged
+        eventStore.save(merged)
+        _messages.value = mergeMessages(_messages.value, state.messages)
+        applyQuestions(state.questions)
+        _agent.value = state.agent
+        _chatSupported.value = state.features.contains("messages")
+        state.remote?.let { applyRemoteInfo(it) }
+
+        settingsMutex.withLock { settingsStore.save(desired) }
+        activeUrl = endpoint
+        if (ipv6Url.isNullOrBlank()) {
+            ipv6Url = pairing.ipv6Url?.takeIf { it.isNotBlank() }
+        }
+        recentFailures.clear()
+        failed.forEach { url -> recentFailures[url] = System.currentTimeMillis() }
+        if (socket == null && connectionJob?.isActive != true) {
+            _connection.value = ConnectionState.Connecting
+            connect()
+        }
+        return PairingResult.Connected(endpoint = endpoint)
     }
 
     suspend fun saveSettings(newSettings: AcabeiSettings) {

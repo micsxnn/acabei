@@ -34,6 +34,16 @@ class AcabeiClient(
         }
     }
 
+    // pareamento: exige resposta de estado válida do hub (não aceita
+    // portal cativo devolvendo HTML com 200) e respeita o status HTTP
+    suspend fun checkHub(settings: AcabeiSettings): StateResponse = withContext(Dispatchers.IO) {
+        val request = request(settings, "/api/state").get().build()
+        http.newCall(request).execute().use { response ->
+            val body = response.requireBody()
+            EventJson.decodeState(body) ?: throw IOException("resposta inválida do hub")
+        }
+    }
+
     suspend fun fetchUpdate(settings: AcabeiSettings): UpdateInfo? = withContext(Dispatchers.IO) {
         val request = request(settings, "/api/update").get().build()
         http.newCall(request).execute().use { response ->

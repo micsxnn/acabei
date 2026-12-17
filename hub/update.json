@@ -8,6 +8,7 @@
     "A pergunta e a resposta aparecem na tela Conversa; o campo de mensagem responde à pergunta pendente",
     "Novo no CLI (acabei ask), no MCP e no OpenCode (acabei_ask)",
     "Correções: pergunta já respondida não reaparece por snapshot atrasado; pergunta expirada some da notificação em vez de mostrar erro de conexão; pendentes anteriores ao serviço também notificam",
-    "APK agora sai com o nome da versão (Acabei_v_1.3.2.apk), em vez de app-release.apk"
+    "APK agora sai com o nome da versão (Acabei_v_1.3.2.apk), em vez de app-release.apk",
+    "Ler o QR pela foto agora funciona em mais casos (fotos grandes, de lado ou com QR pequeno) e o app só avisa que pareou depois de conectar de verdade, mostrando o erro quando falha"
   ]
 }

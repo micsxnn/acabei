@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -49,12 +50,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,13 +101,12 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.micaelsan.acabei.data.AcabeiRepository
+import com.micaelsan.acabei.data.PairingResult
 import com.micaelsan.acabei.service.AcabeiService
 import com.micaelsan.acabei.ui.components.BrandMark
 import com.micaelsan.acabei.util.AcabeiUrls
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -124,7 +126,10 @@ fun ScannerScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var torch by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var connectedLabel by remember { mutableStateOf<String?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var lastFailedRaw by remember { mutableStateOf<String?>(null) }
+    var lastFailureAt by remember { mutableStateOf(0L) }
     val scanned = remember { AtomicBoolean(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -173,10 +178,11 @@ fun ScannerScreen(
         onDispose { scanner.close() }
     }
 
-    LaunchedEffect(message) {
-        if (message != null) {
-            delay(2600)
-            message = null
+    LaunchedEffect(message, busy, connectedLabel) {
+        val current = message
+        if (current != null && !busy && connectedLabel == null) {
+            delay(3600)
+            if (message == current && !busy && connectedLabel == null) message = null
         }
     }
 
@@ -184,31 +190,41 @@ fun ScannerScreen(
         camera?.cameraControl?.enableTorch(torch)
     }
 
-    fun finish(raw: String) {
+    fun finish(raw: String, force: Boolean = false) {
+        if (!force && raw == lastFailedRaw && SystemClock.elapsedRealtime() - lastFailureAt < 5000) {
+            return
+        }
         if (!scanned.compareAndSet(false, true)) return
         val pairing = AcabeiUrls.parsePairing(raw)
         if (pairing == null) {
             scanned.set(false)
+            lastFailedRaw = raw
+            lastFailureAt = SystemClock.elapsedRealtime()
             message = "Esse QR não é do Acabei."
             return
         }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        busy = true
+        message = "Conectando ao hub…"
         scope.launch {
-            runCatching {
-                val current = repository.settings.value
-                    ?: repository.settings.filterNotNull().first()
-                repository.saveSettings(
-                    current.copy(
-                        serverUrl = pairing.serverUrl,
-                        token = pairing.token,
-                        publicUrl = pairing.publicUrl.orEmpty(),
-                    ),
-                )
-                AcabeiService.start(context)
-                onPaired()
-            }.onFailure {
-                scanned.set(false)
-                message = "Não consegui salvar o pareamento. Tente de novo."
+            val result = runCatching { repository.pair(pairing) }
+                .getOrElse { PairingResult.Failure("Não consegui conectar ao hub. Tente de novo.") }
+            when (result) {
+                is PairingResult.Connected -> {
+                    busy = false
+                    message = null
+                    connectedLabel = "Conectado ao hub"
+                    runCatching { AcabeiService.start(context) }
+                    delay(1200)
+                    onPaired()
+                }
+                is PairingResult.Failure -> {
+                    busy = false
+                    scanned.set(false)
+                    lastFailedRaw = raw
+                    lastFailureAt = SystemClock.elapsedRealtime()
+                    message = result.message
+                }
             }
         }
     }
@@ -217,16 +233,24 @@ fun ScannerScreen(
     val pickImage = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri == null || busy) return@rememberLauncherForActivityResult
+        if (uri == null || busy || connectedLabel != null) {
+            return@rememberLauncherForActivityResult
+        }
         busy = true
         message = "Lendo a foto…"
         scope.launch {
-            val raw = runCatching { readQrFromImage(context, uri, scanner) }.getOrNull()
+            val result = runCatching { readQrFromImage(context, uri) }
             busy = false
-            if (raw == null) {
-                message = "Nenhum QR encontrado na foto."
-            } else {
-                finish(raw)
+            val raw = result.getOrNull()
+            when {
+                result.isFailure -> message = "Não consegui ler a foto. Tente outra imagem."
+                raw == null -> message = "Nenhum QR encontrado na foto."
+                AcabeiUrls.parsePairing(raw) == null -> {
+                    lastFailedRaw = raw
+                    lastFailureAt = SystemClock.elapsedRealtime()
+                    message = "O QR da foto não é do Acabei."
+                }
+                else -> finish(raw, force = true)
             }
         }
     }
@@ -238,6 +262,9 @@ fun ScannerScreen(
     if (!granted) {
         CameraPermissionPane(
             denied = denied,
+            busy = busy,
+            message = message,
+            connectedLabel = connectedLabel,
             onGrant = { permissionLauncher.launch(Manifest.permission.CAMERA) },
             onClose = onClose,
             onOpenSettings = {
@@ -276,7 +303,7 @@ fun ScannerScreen(
                         .also {
                             it.setAnalyzer(executor) { proxy ->
                                 analyzeProxy(proxy, scanner, scanned) { raw ->
-                                    executor.execute { finish(raw) }
+                                    executor.execute { if (!busy) finish(raw) }
                                 }
                             }
                         }
@@ -373,7 +400,7 @@ fun ScannerScreen(
             )
             TextButton(
                 onClick = ::launchPicker,
-                enabled = !busy,
+                enabled = !busy && connectedLabel == null,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PhotoLibrary,
@@ -385,24 +412,77 @@ fun ScannerScreen(
                 Text("Escolher foto com o QR", color = Color.White.copy(alpha = 0.9f))
             }
             AnimatedVisibility(
-                visible = message != null,
+                visible = connectedLabel != null || message != null,
                 enter = fadeIn(androidx.compose.animation.core.tween(160)) +
                     expandVertically(androidx.compose.animation.core.tween(200)),
                 exit = fadeOut(androidx.compose.animation.core.tween(120)) +
                     shrinkVertically(androidx.compose.animation.core.tween(160)),
             ) {
-                message?.let {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.Black.copy(alpha = 0.72f),
-                    ) {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
+                ScanStatusPill(
+                    connectedLabel = connectedLabel,
+                    message = message,
+                    busy = busy,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanStatusPill(
+    connectedLabel: String?,
+    message: String?,
+    busy: Boolean,
+) {
+    val connected = connectedLabel
+    val text = message
+    when {
+        connected != null -> {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = connected,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
+            }
+        }
+        text != null -> {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.72f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         )
+                        Spacer(Modifier.width(8.dp))
                     }
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                    )
                 }
             }
         }
@@ -458,6 +538,9 @@ private fun ScannerOverlay() {
 @Composable
 private fun CameraPermissionPane(
     denied: Boolean,
+    busy: Boolean,
+    message: String?,
+    connectedLabel: String?,
     onGrant: () -> Unit,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -496,7 +579,10 @@ private fun CameraPermissionPane(
             Button(onClick = onGrant, shape = CircleShape) {
                 Text("Permitir câmera")
             }
-            TextButton(onClick = onPickImage) {
+            TextButton(
+                onClick = onPickImage,
+                enabled = !busy && connectedLabel == null,
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.PhotoLibrary,
                     contentDescription = null,
@@ -504,6 +590,19 @@ private fun CameraPermissionPane(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Usar uma foto com o QR", color = Color.White)
+            }
+            AnimatedVisibility(
+                visible = connectedLabel != null || message != null,
+                enter = fadeIn(androidx.compose.animation.core.tween(160)) +
+                    expandVertically(androidx.compose.animation.core.tween(200)),
+                exit = fadeOut(androidx.compose.animation.core.tween(120)) +
+                    shrinkVertically(androidx.compose.animation.core.tween(160)),
+            ) {
+                ScanStatusPill(
+                    connectedLabel = connectedLabel,
+                    message = message,
+                    busy = busy,
+                )
             }
             if (denied) {
                 TextButton(onClick = onOpenSettings) {

@@ -21,6 +21,16 @@ class QrFromImageTest {
     }
 
     @Test
+    fun grid_tiles_cover_the_photo_with_overlap() {
+        val tiles = gridTiles(2000, 1000)
+        assertEquals(4, tiles.size)
+        assertEquals(Tile(0, 0, 1400, 700), tiles.first())
+        assertEquals(Tile(600, 300, 1400, 700), tiles.last())
+        assertEquals(1, gridTiles(1, 1).size)
+        assertEquals(emptyList<Tile>(), gridTiles(0, 10))
+    }
+
+    @Test
     fun scales_big_photos_and_keeps_small_ones() {
         assertEquals(1, sampleSizeFor(1080, 1920))
         assertEquals(1, sampleSizeFor(2048, 1000))

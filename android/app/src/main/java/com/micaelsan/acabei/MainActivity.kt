@@ -2,11 +2,13 @@ package com.micaelsan.acabei
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import com.micaelsan.acabei.data.PairingResult
 import com.micaelsan.acabei.service.AcabeiService
 import com.micaelsan.acabei.ui.AcabeiDeepLink
 import com.micaelsan.acabei.ui.AcabeiRoot
@@ -14,7 +16,6 @@ import com.micaelsan.acabei.util.AcabeiIntents
 import com.micaelsan.acabei.util.AcabeiUrls
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -56,16 +57,15 @@ class MainActivity : ComponentActivity() {
         val pairing = AcabeiUrls.parsePairing(intent?.data?.toString())
         if (pairing != null) {
             lifecycleScope.launch {
-                val current = repository.settings.filterNotNull().first()
-                repository.saveSettings(
-                    current.copy(
-                        serverUrl = pairing.serverUrl,
-                        token = pairing.token,
-                        publicUrl = pairing.publicUrl.orEmpty(),
-                    ),
-                )
-                AcabeiService.start(this@MainActivity)
-                deepLinks.value = AcabeiDeepLink.Paired(pairing.host)
+                when (val result = repository.pair(pairing)) {
+                    is PairingResult.Connected -> {
+                        AcabeiService.start(this@MainActivity)
+                        deepLinks.value = AcabeiDeepLink.Paired(pairing.host)
+                    }
+                    is PairingResult.Failure -> {
+                        Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         } else if (intent?.getBooleanExtra(AcabeiIntents.EXTRA_OPEN_CHAT, false) == true) {
             deepLinks.value = AcabeiDeepLink.Chat

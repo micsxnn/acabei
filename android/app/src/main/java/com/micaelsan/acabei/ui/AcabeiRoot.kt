@@ -96,7 +96,7 @@ fun AcabeiRoot(
                         }
                     }
                     is AcabeiDeepLink.Paired -> {
-                        Toast.makeText(context, "Pareado com ${link.host}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Conectado ao hub · ${link.host}", Toast.LENGTH_SHORT).show()
                         if (navController.currentDestination?.route == Routes.ONBOARDING) {
                             navController.navigate(Routes.HOME) {
                                 popUpTo(Routes.ONBOARDING) { inclusive = true }
