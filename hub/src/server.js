@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { ValidationError } from './store.js';
 import { MessageValidationError } from './messages.js';
+import { QuestionValidationError } from './questions.js';
 
 const MAX_BODY = 64 * 1024;
 const AUTH_WINDOW_MS = 10 * 60 * 1000;
@@ -71,12 +72,13 @@ function readBody(req) {
   });
 }
 
-export function createHub({ config, store, messageStore, notify = async () => {}, publicDir, apkPath, updatePath, remote = null }) {
+export function createHub({ config, store, messageStore, questionStore, notify = async () => {}, publicDir, apkPath, updatePath, remote = null }) {
   if (!publicDir) throw new Error('publicDir é obrigatório');
   if (!messageStore) throw new Error('messageStore é obrigatório');
+  if (!questionStore) throw new Error('questionStore é obrigatório');
   const clients = new Set();
-  const version = config.version || '1.1.0';
-  const features = ['events', 'messages', 'sounds', 'updates', 'remote'];
+  const version = config.version || '1.3.0';
+  const features = ['events', 'messages', 'questions', 'sounds', 'updates', 'remote'];
   // trava de força bruta por IP: depois de algumas tentativas erradas de
   // token, o IP fica de fora por um tempo (o hub agora fica exposto à internet)
   const authFailures = new Map();
@@ -161,6 +163,45 @@ export function createHub({ config, store, messageStore, notify = async () => {}
     }
   };
 
+  // long-poll do Ask: cada pergunta tem um conjunto de esperas acordadas
+  // quando ela é respondedida, expira ou o hub fecha
+  const questionWaiters = new Map();
+  const waitForQuestion = (id, timeoutMs, res) => new Promise((resolve) => {
+    let waiters = questionWaiters.get(id);
+    if (!waiters) {
+      waiters = new Set();
+      questionWaiters.set(id, waiters);
+    }
+    const finish = () => {
+      clearTimeout(timer);
+      res.off('close', finish);
+      waiters.delete(finish);
+      if (!waiters.size) questionWaiters.delete(id);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    waiters.add(finish);
+    res.once('close', finish);
+  });
+  const resolveQuestionWaiters = (id) => {
+    const waiters = questionWaiters.get(id);
+    if (!waiters) return;
+    for (const finish of [...waiters]) finish();
+  };
+  const resolveAllQuestionWaiters = () => {
+    for (const id of [...questionWaiters.keys()]) resolveQuestionWaiters(id);
+  };
+  const flushExpiredQuestions = () => {
+    const expired = questionStore.expireDue();
+    for (const question of expired) {
+      broadcast({ type: 'question-expired', question });
+      resolveQuestionWaiters(question.id);
+    }
+    return expired;
+  };
+  const questionExpiryTimer = setInterval(flushExpiredQuestions, 1000);
+  questionExpiryTimer.unref?.();
+
   const authorized = (req) => {
     const header = req.headers.authorization || '';
     return sameToken(header.replace(/^Bearer\s+/i, ''), config.token);
@@ -199,6 +240,7 @@ export function createHub({ config, store, messageStore, notify = async () => {}
           events: store.count(),
           unread: store.unread(),
           messages: messageStore.count(),
+          questions: questionStore.pendingCount(),
           remote: remoteInfo(),
         });
         return;
@@ -219,10 +261,12 @@ export function createHub({ config, store, messageStore, notify = async () => {}
       }
 
       if (path === '/api/state' && req.method === 'GET') {
+        flushExpiredQuestions();
         json(res, 200, {
           events: store.list(100),
           unread: store.unread(),
           messages: messageStore.list(100),
+          questions: questionStore.list(50),
           agent: agentState(),
           features,
           clients: clients.size,
@@ -348,6 +392,128 @@ export function createHub({ config, store, messageStore, notify = async () => {}
           });
         }
         json(res, 200, result);
+        return;
+      }
+
+      if (path === '/api/questions' && req.method === 'GET') {
+        flushExpiredQuestions();
+        const limit = Number(url.searchParams.get('limit') || 50);
+        json(res, 200, { questions: questionStore.list(limit) });
+        return;
+      }
+
+      if (path === '/api/questions' && req.method === 'DELETE') {
+        flushExpiredQuestions();
+        const changed = questionStore.clearFinished();
+        broadcast({ type: 'questions-cleared' });
+        json(res, 200, { changed });
+        return;
+      }
+
+      if (path === '/api/questions' && req.method === 'POST') {
+        const payload = await bodyJson(req, res);
+        if (!payload) return;
+        let question;
+        try {
+          question = questionStore.create(payload);
+        } catch (error) {
+          if (error instanceof QuestionValidationError) {
+            json(res, 422, { error: error.message });
+            return;
+          }
+          throw error;
+        }
+        broadcast({ type: 'question', question });
+        Promise.resolve(notify({
+          kind: 'attention',
+          title: 'O agente pergunta',
+          message: [question.text, question.options.join(' / ')].filter(Boolean).join('\n'),
+          project: question.project,
+          source: question.source,
+          id: question.id,
+        })).catch((error) => {
+          console.error('[acabei] notificação do desktop falhou:', error.message);
+        });
+        json(res, 201, { question });
+        return;
+      }
+
+      const questionAction = path.match(/^\/api\/questions\/([^/]+)\/(wait|answer)$/);
+      if (questionAction) {
+        const questionId = decodeURIComponent(questionAction[1]);
+        const action = questionAction[2];
+        if (action === 'wait' && req.method === 'GET') {
+          flushExpiredQuestions();
+          let question = questionStore.find(questionId);
+          if (!question) {
+            json(res, 404, { error: 'pergunta não encontrada' });
+            return;
+          }
+          if (question.status === 'pending') {
+            const requested = Number(url.searchParams.get('timeout') || 25);
+            const timeoutSec = Number.isFinite(requested)
+              ? Math.max(1, Math.min(requested, 30))
+              : 25;
+            await waitForQuestion(questionId, timeoutSec * 1000, res);
+            if (res.writableEnded || res.destroyed) return;
+            flushExpiredQuestions();
+            question = questionStore.find(questionId);
+            if (!question) {
+              json(res, 404, { error: 'pergunta não encontrada' });
+              return;
+            }
+          }
+          json(res, 200, { question });
+          return;
+        }
+        if (action === 'answer' && req.method === 'POST') {
+          const payload = await bodyJson(req, res);
+          if (!payload) return;
+          flushExpiredQuestions();
+          const beforeStatus = questionStore.find(questionId)?.status;
+          let result;
+          try {
+            result = questionStore.answer(questionId, payload);
+          } catch (error) {
+            if (error instanceof QuestionValidationError) {
+              json(res, 422, { error: error.message });
+              return;
+            }
+            throw error;
+          }
+          if (result.error === 'not_found') {
+            json(res, 404, { error: 'pergunta não encontrada' });
+            return;
+          }
+          if (result.error === 'expired') {
+            if (beforeStatus !== 'expired') {
+              const current = questionStore.find(questionId);
+              if (current?.status === 'expired') {
+                broadcast({ type: 'question-expired', question: current });
+                resolveQuestionWaiters(questionId);
+              }
+            }
+            json(res, 409, { error: 'expired' });
+            return;
+          }
+          if (!result.duplicate) {
+            broadcast({ type: 'question-answered', question: result.question });
+            resolveQuestionWaiters(result.question.id);
+          }
+          json(res, 200, result);
+          return;
+        }
+      }
+
+      const questionMatch = path.match(/^\/api\/questions\/([^/]+)$/);
+      if (questionMatch && req.method === 'GET') {
+        flushExpiredQuestions();
+        const question = questionStore.find(decodeURIComponent(questionMatch[1]));
+        if (!question) {
+          json(res, 404, { error: 'pergunta não encontrada' });
+          return;
+        }
+        json(res, 200, { question });
         return;
       }
 
@@ -538,11 +704,13 @@ export function createHub({ config, store, messageStore, notify = async () => {}
 
   wss.on('connection', (ws) => {
     clients.add(ws);
+    flushExpiredQuestions();
     ws.send(JSON.stringify({
       type: 'snapshot',
       events: store.list(100),
       unread: store.unread(),
       messages: messageStore.list(100),
+      questions: questionStore.list(50),
       agent: agentState(),
       features,
       remote: remoteInfo(),
@@ -582,6 +750,8 @@ export function createHub({ config, store, messageStore, notify = async () => {}
 
   const close = () =>
     new Promise((resolve) => {
+      clearInterval(questionExpiryTimer);
+      resolveAllQuestionWaiters();
       if (stopRemoteUpdates) stopRemoteUpdates();
       for (const client of clients) client.terminate();
       clients.clear();

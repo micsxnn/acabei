@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { EventStore } from '../src/store.js';
 import { MessageStore } from '../src/messages.js';
+import { QuestionStore } from '../src/questions.js';
 import { createHub } from '../src/server.js';
 
 const TOKEN = 'mcp-token';
@@ -19,6 +20,7 @@ test('MCP inbox claims, delivers and replies', async () => {
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store: eventStore,
     messageStore,
+    questionStore: new QuestionStore(join(dir, 'questions.json'), 100),
     notify: async () => {},
     publicDir: join(process.cwd(), 'public'),
   });

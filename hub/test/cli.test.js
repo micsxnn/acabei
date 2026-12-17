@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { EventStore } from '../src/store.js';
 import { MessageStore } from '../src/messages.js';
+import { QuestionStore } from '../src/questions.js';
 import { createHub } from '../src/server.js';
 
 const run = promisify(execFile);
@@ -20,6 +21,7 @@ async function withHub(fn) {
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store,
     messageStore,
+    questionStore: new QuestionStore(join(dir, 'questions.json'), 100),
     notify: async () => {},
     publicDir: join(process.cwd(), 'public'),
   });

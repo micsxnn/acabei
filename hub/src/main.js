@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { loadConfig, lanAddress, writeClientConfig } from './config.js';
 import { EventStore } from './store.js';
 import { MessageStore } from './messages.js';
+import { QuestionStore } from './questions.js';
 import { createHub } from './server.js';
 import { notifyDesktop } from './notify.js';
 import { createRemoteAccess } from './upnp.js';
@@ -12,6 +13,7 @@ const apkPath = process.env.ACABEI_APK || join(import.meta.dirname, '..', '..', 
 const updatePath = process.env.ACABEI_UPDATE || join(import.meta.dirname, '..', 'update.json');
 const store = new EventStore(join(config.dir, 'events.json'), 500);
 const messageStore = new MessageStore(join(config.dir, 'messages.json'), 200);
+const questionStore = new QuestionStore(join(config.dir, 'questions.json'), 100);
 const host = lanAddress();
 const publicUrl = `http://${host}:${config.port}`;
 
@@ -27,6 +29,7 @@ const hub = createHub({
   config: { ...config, publicUrl, host },
   store,
   messageStore,
+  questionStore,
   notify,
   publicDir,
   apkPath,

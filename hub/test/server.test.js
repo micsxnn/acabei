@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { EventStore } from '../src/store.js';
 import { MessageStore } from '../src/messages.js';
+import { QuestionStore } from '../src/questions.js';
 import { createHub } from '../src/server.js';
 
 const TOKEN = 'test-token';
@@ -19,6 +20,7 @@ async function startHub(options = {}) {
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store,
     messageStore,
+    questionStore: new QuestionStore(join(dir, 'questions.json'), 100),
     notify: async (event) => notified.push(event),
     publicDir: join(process.cwd(), 'public'),
     ...options,
