@@ -49,9 +49,9 @@ Acabei fecha essa lacuna com um canal que nunca sai da sua própria rede:
 | **Dois tipos de aviso** | Um aviso discreto quando a tarefa termina e um alerta que interrompe, com `--attention`, quando o agente precisa de uma decisão sua. |
 | **Pergunta com resposta** | O agente pergunta pelo celular e espera: você responde num toque na notificação (ou digitando nela) e ele continua sozinho — na 1.3. |
 | **Totalmente local** | Hub, painel e histórico ficam no seu Linux. Sem relay, sem conta, sem serviço externo. |
-| **Funciona fora de casa** | O hub pede ao **seu próprio roteador** (UPnP) para abrir uma porta e descobre o IP público sozinho. O celular conecta em 4G, no trabalho ou em qualquer rede — o único intermediário continua sendo o seu roteador. |
+| **Funciona fora de casa** | Direto por **IPv6 global**, sem servidor na internet, relay ou terceiros: o QR já leva o endereço e o celular conecta em 4G ou em qualquer rede. Se o IPv6 não estiver disponível, o hub ainda pede ao **seu próprio roteador** (UPnP) para abrir uma porta e descobre o IP público sozinho. |
 | **CLI de uma linha** | Qualquer agente ou script avisa você com um único comando: `acabei "terminei"`. |
-| **App Android nativo** | Kotlin e Jetpack Compose, Material 3, tema claro/escuro, histórico no celular e serviço em primeiro plano que mantém a conexão viva — tentando a rede local, depois o endereço público, depois IPv6. |
+| **App Android nativo** | Kotlin e Jetpack Compose, Material 3, tema claro/escuro, histórico no celular e serviço em primeiro plano que mantém a conexão viva — tentando a rede local, o endereço público e o IPv6, lembrando o último caminho que funcionou. |
 | **Painel ao vivo** | Painel web servido pelo hub, além de notificação do desktop via `notify-send`. |
 | **Pareamento por QR** | No app, toque em **Escanear QR** e aponte para o código do painel; ele se configura sozinho, incluindo o acesso de fora. |
 
@@ -72,21 +72,25 @@ agente / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► App An
                           ├── painel web ao vivo
                           ├── notify-send no desktop
                           ├── histórico em ~/.config/acabei/
-                          └── UPnP: roteador abre a porta e o app
-                              conecta de qualquer rede (4G, trabalho…)
+                          ├── IPv6: o app conecta direto de outra rede
+                          │   (4G, trabalho…), sem servidor nem terceiros
+                          └── UPnP: roteador abre a porta IPv4 quando precisa
 ```
 
 O agente fala com o hub por HTTP na sua rede local. O hub guarda o aviso,
 empurra para o celular por um WebSocket autenticado, mostra no painel e
 dispara uma notificação do desktop. Nada vai para servidor de terceiros.
 
-Quando o celular não está em casa, o hub já negociou com o seu roteador
-(via UPnP) o mapeamento de uma porta TCP para o hub e descobriu o IP
-público — os dois passos acontecem entre o Linux e o roteador, sem
-nenhum serviço externo. O app tenta, nesta ordem: **rede local** (mais
-rápido), **endereço público** do roteador e **IPv6 global** do Linux.
-Qualquer caminho que funcionar vira o preferido, e o hub avisa o app
-quando o IP público muda.
+O hub escuta em **IPv4 e IPv6** no mesmo socket. Quando o celular não
+está em casa, ele tenta, nesta ordem: **rede local** (mais rápido),
+**endereço público** do roteador (se o UPnP abriu a porta) e **IPv6
+global** do Linux — esse último não precisa de porta mapeada, servidor na
+internet nem serviço de terceiros; o QR de pareamento e o app guardam o
+endereço IPv6 para conectar em 4G ou em outra rede. Qualquer caminho que
+funcionar vira o preferido, o app lembra dele e reconecta na hora quando
+você troca de rede. Se o roteador responder ao UPnP, o hub também mapeia
+uma porta IPv4 e descobre o IP público sozinho, avisando o app quando ele
+muda.
 
 ## Pergunta com resposta (1.3)
 
@@ -115,8 +119,8 @@ disponível no MCP e no OpenCode como `acabei_ask`; veja
 
 - Linux com **Node.js 20 ou mais novo** (para o hub e o CLI)
 - Celular Android com **Android 8.0 (API 26) ou mais novo**
-- Para receber avisos **fora de casa**: roteador com **UPnP ligado**
-  (a maioria já vem ligado) e IP público ou IPv6 na sua conexão
+- Para receber avisos **fora de casa**: IPv6 global na conexão (direto,
+  sem configurar o roteador) ou roteador com **UPnP ligado** e IP público
 
 ### 1. Rode o hub no Linux
 
@@ -309,13 +313,16 @@ Enviar uma tag que começa com `v` publica o APK como
   orienta a liberar a otimização.
 - Depois de reiniciar o celular, abra o Acabei uma vez para religar o
   serviço em primeiro plano.
-- **Acesso de fora depende do roteador**: se o UPnP estiver desligado ou
-  a operadora usar CGNAT sem IPv6, o caminho de fora não existe e o app
-  continua funcionando dentro de casa. O painel mostra o motivo, sem
-  enganar.
+- **Acesso de fora sem terceiros depende da sua conexão**: o caminho
+  direto por IPv6 precisa de IPv6 global no Linux **e** na rede onde o
+  celular está (4G/outra rede), sem firewall bloqueando a porta 4747. Se
+  não houver IPv6, o caminho IPv4 depende do roteador (UPnP ou
+  encaminhamento de porta); atrás de CGNAT sem IPv6 não existe acesso de
+  fora. O painel mostra o motivo, sem enganar.
 - Se o IP público mudar enquanto você está fora **e** o Linux não tiver
   IPv6, o app só reconecta de fora quando voltar à rede de casa (na rede
-  local ele atualiza o endereço na hora).
+  local ele atualiza o endereço na hora; pelo IPv6 o endereço também é
+  atualizado quando o hub avisa).
 - Sem TLS embutido (veja [Segurança](#segurança)).
 - O histórico é local: até 500 avisos no hub e 200 no celular.
 
@@ -323,15 +330,19 @@ Enviar uma tag que começa com `v` publica o APK como
 
 **Preciso de conta ou de um servidor na internet?**
 Não. O hub roda no seu Linux e o celular fala direto com ele. Para
-acessar de fora, o único intermediário é o **seu roteador**, que abre a
-porta via UPnP — nenhum serviço de terceiros no caminho.
+acessar de fora, o celular conecta direto pelo **IPv6 global** da sua
+conexão (sem relay, sem servidor, sem terceiros) ou, quando disponível,
+pelo **seu próprio roteador** via UPnP — nenhum serviço de terceiros no
+caminho.
 
 **Funciona fora da rede de casa?**
-Sim. O hub descobre o IP público e pede ao roteador para mapear uma
-porta (UPnP); o app recebe esse endereço no pareamento e tenta a rede
-local, o endereço público e o IPv6, na ordem. Se o UPnP estiver
-desligado ou sua conexão estiver atrás de CGNAT sem IPv6, o acesso de
-fora fica indisponível — o painel explica o motivo.
+Sim. O hub escuta em IPv4 e IPv6, e o QR de pareamento leva o endereço
+IPv6 mesmo quando o UPnP não funciona; o app guarda esse caminho e tenta
+a rede local, o endereço público e o IPv6, lembrando o último que
+funcionou. Para o IPv6, a rede de fora (4G ou outra) também precisa ter
+IPv6 e o firewall do roteador não pode bloquear a porta 4747. Se não
+houver IPv6 e o UPnP estiver desligado (ou a conexão estiver atrás de
+CGNAT), o acesso de fora fica indisponível — o painel explica o motivo.
 
 **Quais agentes podem usar?**
 Qualquer agente ou script que consiga rodar um comando no terminal. Se

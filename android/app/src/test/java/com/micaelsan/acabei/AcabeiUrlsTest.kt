@@ -23,6 +23,28 @@ class AcabeiUrlsTest {
     }
 
     @Test
+    fun keeps_ipv6_brackets_in_server_and_websocket_urls() {
+        assertEquals(
+            "http://[2804:a8c:5c3:bf98::3]:4747",
+            AcabeiUrls.normalizeServerUrl("http://[2804:a8c:5c3:bf98::3]:4747/"),
+        )
+        assertEquals(
+            "ws://[2804:a8c:5c3:bf98::3]:4747/ws?token=abc",
+            AcabeiUrls.websocketUrl("http://[2804:a8c:5c3:bf98::3]:4747", "abc"),
+        )
+    }
+
+    @Test
+    fun pairing_with_ipv6_builds_direct_ipv6_url() {
+        val pairing = AcabeiUrls.parsePairing(
+            "acabei://pair?host=192.168.3.14&port=4747&token=abc&ipv6=2804%3Aa8c%3A%3A1%2C2804%3Aa8c%3A%3A2",
+        )
+        val direct = pairing?.ipv6Url
+        org.junit.Assert.assertNotNull(direct)
+        assertEquals("http://[2804:a8c::1]:4747", direct)
+    }
+
+    @Test
     fun rejects_other_links() {
         assertNull(AcabeiUrls.parsePairing("https://pair?host=x&token=y"))
         assertNull(AcabeiUrls.parsePairing("acabei://event?id=1"))

@@ -1,6 +1,8 @@
 package com.micaelsan.acabei.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import java.time.Instant
 import java.util.UUID
 import kotlin.random.Random
@@ -125,8 +127,19 @@ class AcabeiRepository(context: Context) {
                 }
             }
         }
-        val address = info.ipv6.firstOrNull { it.isNotBlank() }
-        ipv6Url = address?.let { "http://[$it]:${hubPort(_settings.value?.serverUrl.orEmpty())}" }
+        val address = info.ipv6.firstOrNull { it.isNotBlank() }?.trim()
+        val directIpv6 = address?.let { "http://[$it]:${hubPort(_settings.value?.serverUrl.orEmpty())}" }
+        ipv6Url = directIpv6
+        // guarda o IPv6 atual do hub para continuar alcançando de fora mesmo
+        // depois de reiniciar o app ou trocar de rede
+        if (directIpv6 != null) {
+            scope.launch {
+                val current = settingsStore.settings.first()
+                if (current.ipv6Url != directIpv6) {
+                    updateSettings { it.copy(ipv6Url = directIpv6) }
+                }
+            }
+        }
     }
 
     init {
@@ -166,12 +179,35 @@ class AcabeiRepository(context: Context) {
                 if (_events.value.isEmpty() && stored.isNotEmpty()) _events.value = stored
             }
         }
+        // trocar de Wi-Fi para 4G (ou voltar) cancela o backoff e tenta o
+        // próximo caminho na hora, sem esperar o relógio de reconexão
+        runCatching {
+            val cm = appContext.getSystemService(ConnectivityManager::class.java)
+            cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    scope.launch { reconnectOnNetworkAvailable() }
+                }
+            })
+        }
     }
 
+    private suspend fun reconnectOnNetworkAvailable() {
+        val current = settingsStore.settings.first()
+        if (!current.isConfigured) return
+        if (_connection.value is ConnectionState.Connected && socket != null) return
+        synchronized(this) {
+            stopConnection()
+            _connection.value = ConnectionState.Connecting
+            connect()
+        }
+    }
+
+    @Synchronized
     fun ensureConnected() {
         if (socket == null && connectionJob?.isActive != true) connect()
     }
 
+    @Synchronized
     fun connect() {
         if (socket != null || connectionJob?.isActive == true) return
         connectionJob = scope.launch {
@@ -242,15 +278,17 @@ class AcabeiRepository(context: Context) {
         }
     }
 
-    // ordem de tentativa: rede local, depois o endereço público do roteador,
-    // depois IPv6 global — quem falhou há pouco vai para o fim da fila
-    private fun endpointCandidates(current: AcabeiSettings): List<String> {
-        val lan = current.serverUrl
-        val urls = mutableListOf(lan)
-        if (current.publicUrl.isNotBlank() && current.publicUrl != lan) urls.add(current.publicUrl)
-        ipv6Url?.takeIf { it.isNotBlank() && it !in urls }?.let { urls.add(it) }
-        return urls.distinct().sortedBy { recentFailures[it] ?: 0L }
-    }
+    // ordem de tentativa: último caminho que funcionou, depois rede local,
+    // endereço público do roteador, IPv6 do hub e IPv6 guardado no pareamento
+    private fun endpointCandidates(current: AcabeiSettings): List<String> =
+        ConnectionPlan.candidates(
+            lanUrl = current.serverUrl,
+            publicUrl = current.publicUrl,
+            announcedIpv6Url = ipv6Url,
+            storedIpv6Url = current.ipv6Url,
+            activeUrl = activeUrl,
+            failures = recentFailures.toMap(),
+        )
 
     private fun AcabeiSettings.withEndpoint(url: String): AcabeiSettings =
         if (url.isBlank() || url == serverUrl) this else copy(serverUrl = url)
@@ -265,6 +303,7 @@ class AcabeiRepository(context: Context) {
         private const val GITHUB_RETRY_MIN_INTERVAL_MS = 5 * 60 * 1000L
     }
 
+    @Synchronized
     fun disconnect() {
         stopConnection()
         _connection.value = ConnectionState.Disconnected
@@ -342,6 +381,7 @@ class AcabeiRepository(context: Context) {
             serverUrl = pairing.serverUrl,
             token = pairing.token,
             publicUrl = pairing.publicUrl.orEmpty(),
+            ipv6Url = pairing.ipv6Url.orEmpty(),
         )
         val endpoints = PairingCheck.endpoints(pairing)
         val failed = mutableListOf<String>()
@@ -375,11 +415,19 @@ class AcabeiRepository(context: Context) {
         _chatSupported.value = state.features.contains("messages")
         state.remote?.let { applyRemoteInfo(it) }
 
-        settingsMutex.withLock { settingsStore.save(desired) }
+        val announcedIpv6 = state.remote?.ipv6
+            ?.firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.let { "http://[$it]:${hubPort(pairing.serverUrl)}" }
+        val directIpv6 = announcedIpv6 ?: pairing.ipv6Url?.takeIf { it.isNotBlank() }
+        val livePublicUrl = state.remote?.publicUrl?.takeIf { it.isNotBlank() }
+        val paired = desired.copy(
+            publicUrl = livePublicUrl ?: pairing.publicUrl.orEmpty(),
+            ipv6Url = directIpv6.orEmpty(),
+        )
+        settingsMutex.withLock { settingsStore.save(paired) }
         activeUrl = endpoint
-        if (ipv6Url.isNullOrBlank()) {
-            ipv6Url = pairing.ipv6Url?.takeIf { it.isNotBlank() }
-        }
+        ipv6Url = directIpv6
         recentFailures.clear()
         failed.forEach { url -> recentFailures[url] = System.currentTimeMillis() }
         if (socket == null && connectionJob?.isActive != true) {

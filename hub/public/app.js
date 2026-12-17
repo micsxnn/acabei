@@ -278,7 +278,8 @@ function renderMeta() {
 
 function remoteShortLabel(remote) {
   if (!remote) return '—';
-  if (remote.status === 'active') return remote.publicUrl || 'ativo';
+  if (remote.status === 'active' && remote.publicUrl) return remote.publicUrl;
+  if (remote.ipv6?.length) return `IPv6 direto (${remote.ipv6[0]})`;
   if (remote.status === 'searching') return 'procurando…';
   return 'indisponível';
 }
@@ -287,11 +288,21 @@ function renderRemote() {
   const line = $('#pair-remote');
   const remote = state.remote;
   if (!line) return;
-  if (remote?.status === 'active') {
+  const hasV4 = remote?.status === 'active' && Boolean(remote.publicUrl);
+  const ipv6 = remote?.ipv6?.[0];
+  if (hasV4 && ipv6) {
+    line.hidden = false;
+    line.textContent = `No QR vão o acesso de fora (${remote.publicUrl}) e o IPv6 direto `
+      + `(${ipv6}) — sem servidor nem terceiros, o celular fica ligado fora de casa.`;
+  } else if (hasV4) {
     line.hidden = false;
     line.textContent = 'No QR vai também o acesso de fora '
-      + `(${remote.publicUrl || 'endereço público'}) — o celular fica ligado `
+      + `(${remote.publicUrl}) — o celular fica ligado `
       + 'no hub de casa mesmo em 4G ou na rede de fora.';
+  } else if (ipv6) {
+    line.hidden = false;
+    line.textContent = `Acesso de fora direto por IPv6 (${ipv6}), sem servidor nem `
+      + 'terceiros: funciona em 4G ou em outra rede com IPv6.';
   } else if (remote?.status === 'searching') {
     line.hidden = false;
     line.textContent = 'Acesso de fora: procurando o roteador…';
@@ -302,6 +313,16 @@ function renderRemote() {
     line.hidden = true;
     line.textContent = '';
   }
+}
+
+async function refreshPair() {
+  try {
+    const data = await api('/api/pair');
+    if (data.qrSvg) {
+      state.pair = { uri: data.uri, qrSvg: data.qrSvg };
+      renderQr();
+    }
+  } catch { /* mantém o QR atual */ }
 }
 
 function renderQr() {
@@ -361,6 +382,7 @@ function connect() {
       state.remote = data.remote || null;
       renderMeta();
       renderRemote();
+      refreshPair();
     } else if (data.type === 'presence') {
       state.clients = data.clients;
       renderMeta();

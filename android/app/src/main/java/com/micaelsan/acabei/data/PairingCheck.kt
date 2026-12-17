@@ -21,6 +21,6 @@ object PairingCheck {
         error is HubHttpException && (error.status == 401 || error.status == 403) ->
             "O hub recusou o token. Gere um QR novo no painel."
         error is HubHttpException -> "O hub respondeu erro ${error.status}. Tente de novo."
-        else -> "Não consegui conectar ao hub. Confira se o hub está no ar e na mesma rede."
+        else -> "Não consegui conectar ao hub. Confira se o hub está no ar e se o celular alcança a rede de casa (Wi-Fi, IPv6 ou acesso de fora)."
     }
 }

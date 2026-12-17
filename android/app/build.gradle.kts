@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val appVersionName = "1.3.2"
+val appVersionName = "1.4.0"
 
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore/keystore.properties")
@@ -22,7 +22,7 @@ android {
         applicationId = "com.micaelsan.acabei"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
+        versionCode = 18
         versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -80,7 +80,7 @@ android {
     }
 }
 
-// APK com nome amigável: Acabei_v_1.3.2 (debug sai como Acabei_v_1.3.2-debug)
+// APK com nome amigável: Acabei_v_1.4.0 (debug sai como Acabei_v_1.4.0-debug)
 val renameApks = tasks.register("renameApks") {
     val outDir = layout.projectDirectory.dir("build/outputs/apk")
     doLast {

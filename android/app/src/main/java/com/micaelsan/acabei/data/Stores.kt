@@ -20,6 +20,7 @@ data class AcabeiSettings(
     val serverUrl: String = "",
     val token: String = "",
     val publicUrl: String = "",
+    val ipv6Url: String = "",
     val deviceName: String = Build.MODEL.orEmpty(),
     val notifyDone: Boolean = true,
     val notifyAttention: Boolean = true,
@@ -36,6 +37,7 @@ class SettingsStore(private val context: Context) {
         val serverUrl = stringPreferencesKey("server_url")
         val token = stringPreferencesKey("token")
         val publicUrl = stringPreferencesKey("public_url")
+        val ipv6Url = stringPreferencesKey("ipv6_url")
         val deviceName = stringPreferencesKey("device_name")
         val notifyDone = booleanPreferencesKey("notify_done")
         val notifyAttention = booleanPreferencesKey("notify_attention")
@@ -52,6 +54,7 @@ class SettingsStore(private val context: Context) {
                 serverUrl = prefs[Keys.serverUrl].orEmpty(),
                 token = prefs[Keys.token].orEmpty(),
                 publicUrl = prefs[Keys.publicUrl].orEmpty(),
+                ipv6Url = prefs[Keys.ipv6Url].orEmpty(),
                 deviceName = prefs[Keys.deviceName] ?: Build.MODEL.orEmpty(),
                 notifyDone = prefs[Keys.notifyDone] ?: true,
                 notifyAttention = prefs[Keys.notifyAttention] ?: true,
@@ -67,6 +70,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.serverUrl] = settings.serverUrl
             prefs[Keys.token] = settings.token
             prefs[Keys.publicUrl] = settings.publicUrl
+            prefs[Keys.ipv6Url] = settings.ipv6Url
             prefs[Keys.deviceName] = settings.deviceName
             prefs[Keys.notifyDone] = settings.notifyDone
             prefs[Keys.notifyAttention] = settings.notifyAttention

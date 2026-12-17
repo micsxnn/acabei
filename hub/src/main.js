@@ -5,7 +5,8 @@ import { MessageStore } from './messages.js';
 import { QuestionStore } from './questions.js';
 import { createHub } from './server.js';
 import { notifyDesktop } from './notify.js';
-import { createRemoteAccess } from './upnp.js';
+import { createRemoteAccess, globalIpv6Addresses } from './upnp.js';
+import { listenServer } from './listen.js';
 
 const config = loadConfig();
 const publicDir = join(import.meta.dirname, '..', 'public');
@@ -22,7 +23,12 @@ const notify = config.notify
   : async () => {};
 
 const remote = config.upnp
-  ? createRemoteAccess({ port: config.port, bind: config.bind, lanHostProvider: lanAddress })
+  ? createRemoteAccess({
+      port: config.port,
+      bind: config.bind,
+      lanHostProvider: lanAddress,
+      ipv6Provider: globalIpv6Addresses,
+    })
   : null;
 
 const hub = createHub({
@@ -35,24 +41,27 @@ const hub = createHub({
   apkPath,
   updatePath,
   remote,
+  ipv6Provider: globalIpv6Addresses,
 });
 
 if (remote) remote.start();
 
-hub.server.listen(config.port, config.bind, () => {
+function onListening() {
   const clientFile = writeClientConfig({ dir: config.dir, url: publicUrl, token: config.token });
   const dashboard = `${publicUrl}/#token=${encodeURIComponent(config.token)}`;
   const info = hub.remoteInfo();
   const remoteLine = (() => {
-    if (!remote) return '  remoto     desligado (ACABEI_NO_UPNP=1)';
+    const ipv6 = info?.ipv6?.length ? info.ipv6 : globalIpv6Addresses().slice(0, 2);
+    const v6 = ipv6.length ? ` · ipv6 http://[${ipv6[0]}]:${config.port}` : '';
+    if (!remote) return `  remoto     desligado (ACABEI_NO_UPNP=1)${v6}`;
     if (info?.status === 'active') {
-      const v6 = info.ipv6?.length ? ` · ipv6 ${info.ipv6[0]}` : '';
       return `  remoto     ${info.publicUrl} (roteador abriu a porta via UPnP)${v6}`;
     }
-    if (info?.status === 'blocked') return `  remoto     bloqueado — ${info.reason}`;
-    if (info?.status === 'unavailable') return `  remoto     indisponível — ${info.reason}`;
-    return '  remoto     procurando o roteador…';
+    if (info?.status === 'blocked') return `  remoto     bloqueado — ${info.reason}${v6}`;
+    if (info?.status === 'unavailable') return `  remoto     indisponível — ${info.reason}${v6}`;
+    return `  remoto     procurando o roteador…${v6}`;
   })();
+  const listenLabel = config.bind === '0.0.0.0' ? 'IPv4+IPv6 (dual-stack)' : config.bind;
   console.log('');
   console.log('  Acabei · hub no ar');
   console.log(`  painel     ${dashboard}`);
@@ -60,8 +69,18 @@ hub.server.listen(config.port, config.bind, () => {
   console.log(`  CLI        ${clientFile}`);
   console.log(`  local      ${publicUrl}`);
   console.log(remoteLine);
-  console.log(`  escutando  ${config.bind}:${config.port} · ${store.count()} eventos`);
+  console.log(`  escutando  ${listenLabel}:${config.port} · ${store.count()} eventos`);
   console.log('');
+}
+
+listenServer(hub.server, {
+  port: config.port,
+  bind: config.bind,
+  onListening,
+  onError: (error) => {
+    console.error(`Acabei não conseguiu escutar em ${config.bind}:${config.port}: ${error.message}`);
+    process.exit(1);
+  },
 });
 
 function shutdown() {

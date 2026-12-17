@@ -49,9 +49,9 @@ a channel that never leaves your own network:
 | **Two kinds of notice** | A quiet heads-up when a task finishes, and an interrupting `--attention` alert when the agent needs a decision from you. |
 | **Ask with an answer** | The agent asks from your phone and waits: you answer with one tap on the notification (or by typing right there) and it keeps going on its own — new in 1.3. |
 | **Fully local** | Hub, dashboard, and history live on your Linux machine. No relay, no account, no external service. |
-| **Works away from home** | The hub asks **your own router** (UPnP) to open a port and discovers the public IP on its own. The phone connects over mobile data, at work, or on any network — the only middleman is still your router. |
+| **Works away from home** | Direct over **global IPv6**, with no internet server, relay, or third parties: the QR already carries the address and the phone connects on mobile data or any network. If IPv6 is unavailable, the hub still asks **your own router** (UPnP) to open a port and discovers the public IP on its own. |
 | **One-line CLI** | Any agent or script can notify you with a single command: `acabei "done"`. |
-| **Native Android app** | Kotlin and Jetpack Compose, Material 3, light/dark theme, history on the phone, and a foreground service that keeps the connection alive — trying the LAN, then the public address, then IPv6. |
+| **Native Android app** | Kotlin and Jetpack Compose, Material 3, light/dark theme, history on the phone, and a foreground service that keeps the connection alive — trying the LAN, the public address, and IPv6, remembering the last path that worked. |
 | **Live dashboard** | A web panel served by the hub, plus desktop notifications through `notify-send`. |
 | **QR pairing** | In the app, tap **Scan QR** and point it at the dashboard code; it configures itself, including the away-from-home address. |
 
@@ -72,8 +72,9 @@ agent / CLI ──HTTP──► Hub (LAN :4747) ──WebSocket──► Android
                          ├── live web dashboard
                          ├── notify-send on the desktop
                          ├── history in ~/.config/acabei/
-                         └── UPnP: router opens a port so the app
-                             connects from any network (mobile data…)
+                         ├── IPv6: the app connects directly from another
+                         │   network (mobile data…), no server or third parties
+                         └── UPnP: router opens an IPv4 port when needed
 ```
 
 The agent talks to the hub over HTTP on your LAN. The hub stores the
@@ -81,13 +82,16 @@ notification, pushes it to the phone over an authenticated WebSocket,
 shows it in the dashboard, and raises a desktop notification. Nothing
 goes to a third-party server.
 
-When the phone is not at home, the hub has already negotiated a TCP port
-mapping with your router (via UPnP) and discovered the public IP — both
-steps happen between your Linux machine and your router, with no external
-service. The app tries, in order: **local network** (fastest), the
-router's **public address**, and the Linux machine's **global IPv6**.
-Whatever works becomes the preferred path, and the hub tells the app when
-the public IP changes.
+The hub listens on **IPv4 and IPv6** on the same socket. When the phone
+is not at home, the app tries, in order: **local network** (fastest), the
+router's **public address** (if UPnP opened a port), and the Linux
+machine's **global IPv6**. That last path needs no port mapping, no
+internet server, and no third-party service; the pairing QR and the app
+store the IPv6 address so it connects on mobile data or another network.
+Whatever works becomes the preferred path, the app remembers it, and it
+reconnects right away when you switch networks. If the router answers
+UPnP, the hub also maps an IPv4 port and discovers the public IP on its
+own, telling the app when it changes.
 
 ## Ask — question with an answer (1.3)
 
@@ -115,9 +119,9 @@ same as `acabei_ask`; see [docs/integrations.md](docs/integrations.md).
 
 - Linux machine with **Node.js 20 or newer** (for the hub and CLI)
 - Android phone with **Android 8.0 (API 26) or newer**
-- For notifications **away from home**: a router with **UPnP enabled**
-  (most routers ship with it on) and a public IP or IPv6 on your
-  connection
+- For notifications **away from home**: global IPv6 on your connection
+  (direct, no router setup) or a router with **UPnP enabled** and a
+  public IP
 
 ### 1. Run the hub on Linux
 
@@ -311,12 +315,16 @@ Pushing a tag that starts with `v` publishes the APK as a
   guides you through exempting it from battery optimization.
 - After rebooting your phone, open Acabei once to restart the foreground
   service.
-- **Away access depends on your router**: if UPnP is disabled or your ISP
-  uses CGNAT without IPv6, the outside path does not exist and the app
-  still works at home. The dashboard explains the reason, honestly.
+- **Away access without third parties depends on your connection**: the
+  direct IPv6 path needs global IPv6 on the Linux machine **and** on the
+  phone's network (mobile data/other Wi-Fi), with port 4747 not blocked by
+  a firewall. Without IPv6, the IPv4 path depends on the router (UPnP or
+  manual port forwarding); behind CGNAT without IPv6 there is no outside
+  path. The dashboard explains the reason, honestly.
 - If the public IP changes while you are away **and** the Linux machine
   has no IPv6, the app reconnects from outside only once you are back on
-  the home network (there it refreshes the address right away).
+  the home network (there it refreshes the address right away; over IPv6
+  the address is also refreshed when the hub announces it).
 - No built-in TLS (see [Security](#security)).
 - History is local: up to 500 notifications on the hub and 200 on the
   phone.
@@ -325,15 +333,19 @@ Pushing a tag that starts with `v` publishes the APK as a
 
 **Do I need an account or a server on the internet?**
 No. The hub runs on your Linux machine and the phone talks to it directly.
-For away access, the only middleman is **your own router**, which opens
-the port via UPnP — no third-party service anywhere in the path.
+For away access, the phone connects directly over the **global IPv6** of
+your connection (no relay, no server, no third parties) or, when
+available, through **your own router** via UPnP — no third-party service
+anywhere in the path.
 
 **Does it work outside my home network?**
-Yes. The hub discovers the public IP and asks the router to map a port
-(UPnP); the app receives that address when pairing and tries the LAN, the
-public address, and IPv6, in that order. If UPnP is disabled or your
-connection sits behind CGNAT without IPv6, away access is unavailable —
-the dashboard explains why.
+Yes. The hub listens on IPv4 and IPv6, and the pairing QR carries the IPv6
+address even when UPnP does not work; the app stores that path and tries
+the LAN, the public address, and IPv6, remembering the last one that
+worked. For IPv6, the outside network (mobile data or another Wi-Fi) also
+needs IPv6 and the router firewall must not block port 4747. If there is
+no IPv6 and UPnP is disabled (or the connection sits behind CGNAT), away
+access is unavailable — the dashboard explains why.
 
 **Which agents can use it?**
 Any agent or script that can run a shell command. If it can execute

@@ -72,12 +72,12 @@ function readBody(req) {
   });
 }
 
-export function createHub({ config, store, messageStore, questionStore, notify = async () => {}, publicDir, apkPath, updatePath, remote = null }) {
+export function createHub({ config, store, messageStore, questionStore, notify = async () => {}, publicDir, apkPath, updatePath, remote = null, ipv6Provider = () => [] }) {
   if (!publicDir) throw new Error('publicDir é obrigatório');
   if (!messageStore) throw new Error('messageStore é obrigatório');
   if (!questionStore) throw new Error('questionStore é obrigatório');
   const clients = new Set();
-  const version = config.version || '1.3.0';
+  const version = config.version || '1.4.0';
   const features = ['events', 'messages', 'questions', 'sounds', 'updates', 'remote'];
   // trava de força bruta por IP: depois de algumas tentativas erradas de
   // token, o IP fica de fora por um tempo (o hub agora fica exposto à internet)
@@ -138,8 +138,24 @@ export function createHub({ config, store, messageStore, questionStore, notify =
     if (info?.status === 'active' && info.wanIp) {
       params.push(`publicHost=${encodeURIComponent(info.wanIp)}`);
       params.push(`publicPort=${info.externalPort}`);
-      if (info.ipv6?.length) params.push(`ipv6=${encodeURIComponent(info.ipv6.join(','))}`);
     }
+    // IPv6 direto entra no QR mesmo sem UPnP funcionando: é o caminho de
+    // fora sem servidor nem terceiros quando o IPv4 está atrás de NAT/CGNAT
+    let ipv6 = Array.isArray(info?.ipv6)
+      ? info.ipv6.filter((item) => typeof item === 'string' && item.trim())
+      : [];
+    const bindAllowsDirect = !config.bind || config.bind === '0.0.0.0' || config.bind === '::';
+    if (!ipv6.length && bindAllowsDirect) {
+      try {
+        ipv6 = (ipv6Provider() || [])
+          .filter((item) => typeof item === 'string' && item.trim())
+          .map((item) => item.trim())
+          .slice(0, 2);
+      } catch {
+        ipv6 = [];
+      }
+    }
+    if (ipv6.length) params.push(`ipv6=${encodeURIComponent(ipv6.join(','))}`);
     return `acabei://pair?${params.join('&')}`;
   };
 

@@ -48,7 +48,7 @@ Acabei cierra esa brecha con un canal que nunca sale de tu propia red:
 | **Dos tipos de aviso** | Un aviso discreto cuando una tarea termina y una alerta que interrumpe, con `--attention`, cuando el agente necesita una decisión tuya. |
 | **Pregunta con respuesta** | El agente pregunta desde tu teléfono y espera: respondes con un toque en la notificación (o escribiendo allí) y él sigue solo — nuevo en la 1.3. |
 | **Totalmente local** | El hub, el panel y el historial viven en tu máquina Linux. Sin relay, sin cuenta, sin servicio externo. |
-| **Funciona fuera de casa** | El hub le pide a **tu propio router** (UPnP) que abra un puerto y descubre la IP pública por su cuenta. El teléfono se conecta por datos móviles, en el trabajo o en cualquier red — el único intermediario sigue siendo tu router. |
+| **Funciona fuera de casa** | Directo por **IPv6 global**, sin servidor en internet, relay ni terceros: el QR ya lleva la dirección y el teléfono conecta por datos móviles o cualquier red. Si no hay IPv6, el hub pide a **tu propio router** (UPnP) que abra un puerto y descubre la IP pública por su cuenta. |
 | **CLI de una línea** | Cualquier agente o script puede avisarte con un solo comando: `acabei "terminé"`. |
 | **App Android nativa** | Kotlin y Jetpack Compose, Material 3, tema claro/oscuro, historial en el teléfono y un servicio en primer plano que mantiene viva la conexión — probando la red local, la dirección pública y el IPv6. |
 | **Panel en vivo** | Un panel web servido por el hub, además de notificaciones de escritorio con `notify-send`. |
@@ -94,8 +94,9 @@ la app cuando la IP pública cambia.
 
 - Máquina Linux con **Node.js 20 o más nuevo** (para el hub y la CLI)
 - Teléfono Android con **Android 8.0 (API 26) o más nuevo**
-- Para recibir avisos **fuera de casa**: un router con **UPnP activado**
-  (la mayoría ya lo trae activado) e IP pública o IPv6 en tu conexión
+- Para recibir avisos **fuera de casa**: IPv6 global en tu conexión
+  (directo, sin configurar el router) o un router con **UPnP activado** e
+  IP pública
 
 ### 1. Ejecuta el hub en Linux
 
@@ -265,13 +266,16 @@ Enviar una etiqueta que empiece con `v` publica el APK como
   app te guía para eximirla de la optimización de batería.
 - Después de reiniciar tu teléfono, abre Acabei una vez para reiniciar el
   servicio en primer plano.
-- **El acceso desde fuera depende del router**: si el UPnP está
-  desactivado o tu operadora usa CGNAT sin IPv6, el camino de fuera no
-  existe y la app sigue funcionando en casa. El panel explica el motivo,
-  sin engañar.
+- **El acceso desde fuera sin terceros depende de tu conexión**: el
+  camino directo por IPv6 necesita IPv6 global en Linux **y** en la red
+  del teléfono (datos móviles u otra red), sin un firewall bloqueando el
+  puerto 4747. Sin IPv6, el camino IPv4 depende del router (UPnP o
+  reenvío de puertos); detrás de CGNAT sin IPv6 no hay acceso desde
+  fuera. El panel explica el motivo, sin engañar.
 - Si la IP pública cambia mientras estás fuera **y** tu Linux no tiene
   IPv6, la app reconecta desde fuera solo cuando vuelvas a la red de
-  casa (en la red local actualiza la dirección al instante).
+  casa (en la red local actualiza la dirección al instante; por IPv6
+  también se actualiza cuando el hub la anuncia).
 - Sin TLS integrado (ver [Seguridad](#seguridad)).
 - El historial es local: hasta 500 notificaciones en el hub y 200 en el
   teléfono.
@@ -280,16 +284,19 @@ Enviar una etiqueta que empiece con `v` publica el APK como
 
 **¿Necesito una cuenta o un servidor en internet?**
 No. El hub se ejecuta en tu máquina Linux y el teléfono habla con él
-directamente. Para el acceso desde fuera, el único intermediario es
-**tu propio router**, que abre el puerto vía UPnP — ningún servicio de
-terceros en el camino.
+directamente. Para el acceso desde fuera, el teléfono conecta directo por
+el **IPv6 global** de tu conexión (sin relay, sin servidor ni terceros) o,
+cuando está disponible, por **tu propio router** vía UPnP — ningún
+servicio de terceros en el camino.
 
 **¿Funciona fuera de mi red doméstica?**
-Sí. El hub descubre la IP pública y le pide al router que mapee un
-puerto (UPnP); la app recibe esa dirección en la vinculación y prueba la
-red local, la dirección pública y el IPv6, en ese orden. Si el UPnP está
-desactivado o tu conexión está detrás de CGNAT sin IPv6, el acceso desde
-fuera queda indisponible — el panel explica el motivo.
+Sí. El hub escucha en IPv4 e IPv6, y el QR de vinculación lleva la
+dirección IPv6 aunque el UPnP no funcione; la app guarda ese camino y
+prueba la red local, la dirección pública y el IPv6, recordando el último
+que funcionó. Para IPv6, la red de fuera (datos móviles u otra red)
+también necesita IPv6 y el firewall del router no debe bloquear el puerto
+4747. Si no hay IPv6 y el UPnP está desactivado (o hay CGNAT), el acceso
+desde fuera queda indisponible — el panel explica el motivo.
 
 **¿Qué agentes pueden usarlo?**
 Cualquier agente o script que pueda ejecutar un comando en la terminal.

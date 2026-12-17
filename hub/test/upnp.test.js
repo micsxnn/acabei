@@ -313,3 +313,48 @@ test('gerente desligado quando o hub está preso ao localhost', () => {
   assert.equal(remote.state().status, 'disabled');
   remote.stop();
 });
+
+test('gerente indisponível mantém IPv6 global disponível sem UPnP', async () => {
+  const updates = [];
+  const remote = createRemoteAccess({
+    port: 4747,
+    lanHostProvider: () => '192.168.0.42',
+    ipv6Provider: () => ['2804:7f7e::42', '2804:7f7e::43'],
+    gatewayFinder: async () => null,
+    refreshMs: 3_600_000,
+  });
+  const stopListening = remote.onUpdate((state) => updates.push(state));
+  try {
+    assert.deepEqual(remote.state().ipv6, ['2804:7f7e::42', '2804:7f7e::43']);
+    remote.start();
+    await waitFor(() => remote.state().status === 'unavailable');
+    assert.deepEqual(remote.state().ipv6, ['2804:7f7e::42', '2804:7f7e::43']);
+    assert.equal(remote.state().publicUrl, null);
+    assert.ok(updates.some((item) => item.status === 'unavailable' && item.ipv6.includes('2804:7f7e::42')));
+  } finally {
+    stopListening();
+    remote.stop();
+  }
+});
+
+test('gerente bloqueado por CGNAT mantém IPv6 global disponível', async () => {
+  const igd = await startFakeIgd({ externalIp: '100.64.12.34' });
+  const remote = createRemoteAccess({
+    port: 4747,
+    lanHostProvider: () => '192.168.0.42',
+    ipv6Provider: () => ['2804:7f7e::99'],
+    gatewayFinder: async () => {
+      const xml = await fetch(igd.descriptionUrl).then((r) => r.text());
+      return parseControlUrl(xml, igd.descriptionUrl);
+    },
+    refreshMs: 3_600_000,
+  });
+  try {
+    remote.start();
+    await waitFor(() => remote.state().status === 'blocked');
+    assert.deepEqual(remote.state().ipv6, ['2804:7f7e::99']);
+  } finally {
+    remote.stop();
+    await igd.close();
+  }
+});

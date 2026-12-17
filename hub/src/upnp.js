@@ -266,6 +266,18 @@ export function createRemoteAccess({
   let refreshTimer = null;
   let consecutiveErrors = 0;
   let stopped = false;
+  // IPv6 global não depende do roteador abrir porta: fica disponível mesmo
+  // quando o UPnP não responde ou a operadora usa CGNAT no IPv4
+  const readIpv6 = () => {
+    try {
+      return (ipv6Provider() || [])
+        .filter((item) => typeof item === 'string' && item.trim())
+        .map((item) => item.trim())
+        .slice(0, 2);
+    } catch {
+      return [];
+    }
+  };
   const state = {
     status: bind === '0.0.0.0' || bind === '::' ? 'searching' : 'disabled',
     publicUrl: null,
@@ -273,7 +285,7 @@ export function createRemoteAccess({
     lanHost: null,
     wanIp: null,
     externalPort: null,
-    ipv6: [],
+    ipv6: readIpv6(),
     reason: bind === '0.0.0.0' || bind === '::' ? null : 'hub preso ao localhost — acesso remoto não faz sentido',
     updatedAt: null,
   };
@@ -316,7 +328,7 @@ export function createRemoteAccess({
       return false;
     }
     const externalPort = await ensurePortMapping(gateway, { internalPort: port, internalClient: lanHost });
-    const ipv6 = ipv6Provider().slice(0, 2);
+    const ipv6 = readIpv6();
     setState({
       status: 'active',
       wanIp,
@@ -331,6 +343,7 @@ export function createRemoteAccess({
   }
 
   async function attempt() {
+    setState({ ipv6: readIpv6() });
     if (!gateway && !(await discoverOnce())) return;
     try {
       await openPath();

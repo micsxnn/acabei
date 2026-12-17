@@ -430,6 +430,40 @@ test('remote active shows up in health, state, pair URI and snapshot', async () 
   }
 });
 
+test('pair URI inclui IPv6 mesmo quando o UPnP está indisponível', async () => {
+  const remote = remoteStub({
+    status: 'unavailable',
+    publicUrl: null,
+    wanIp: null,
+    externalPort: null,
+    ipv6: ['2804:7f7e::42'],
+    reason: 'nenhum roteador com UPnP respondeu na rede',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const h = await startHub({ remote });
+  try {
+    const health = await (await fetch(`${h.base}/api/health`)).json();
+    assert.equal(health.remote.status, 'unavailable');
+    assert.deepEqual(health.remote.ipv6, ['2804:7f7e::42']);
+
+    const state = await (await fetch(`${h.base}/api/state`, { headers: auth() })).json();
+    assert.match(state.pair.uri, /ipv6=2804%3A7f7e%3A%3A42/);
+    assert.doesNotMatch(state.pair.uri, /publicHost=/);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('pair URI usa IPv6 do provedor mesmo sem estado remoto', async () => {
+  const h = await startHub({ ipv6Provider: () => ['2804:abcd::10'] });
+  try {
+    const state = await (await fetch(`${h.base}/api/state`, { headers: auth() })).json();
+    assert.match(state.pair.uri, /ipv6=2804%3Aabcd%3A%3A10/);
+  } finally {
+    await h.cleanup();
+  }
+});
+
 test('remote disabled or absent is honest, not fake', async () => {
   const remote = remoteStub({ status: 'disabled', publicUrl: null, ipv6: [], reason: 'hub preso ao localhost' });
   const h = await startHub({ remote });

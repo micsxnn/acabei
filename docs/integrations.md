@@ -161,8 +161,8 @@ O hub serve `GET /api/update` a partir de `hub/update.json`:
 
 ```json
 {
-  "version": "1.3.0",
-  "versionCode": 15,
+  "version": "1.4.0",
+  "versionCode": 18,
   "notes": ["..."],
   "publishedAt": "2026-..."
 }

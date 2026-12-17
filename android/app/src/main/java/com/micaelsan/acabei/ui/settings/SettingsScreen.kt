@@ -436,9 +436,17 @@ fun SettingsScreen(
 @Composable
 private fun RemoteAccessLine(remote: com.micaelsan.acabei.data.RemoteInfo?) {
     if (remote == null) return
-    val text = when (remote.status) {
-        "active" -> "O roteador de casa abre o caminho: ${remote.publicUrl ?: "endereço público pronto"}. Funciona em 4G, no trabalho, em qualquer rede."
-        "searching" -> "Procurando o roteador para abrir o acesso de fora…"
+    val hasV4 = remote.status == "active" && !remote.publicUrl.isNullOrBlank()
+    val hasV6 = remote.ipv6.any { it.isNotBlank() }
+    val text = when {
+        hasV4 && hasV6 ->
+            "Acesso de fora pronto: ${remote.publicUrl} e IPv6 direto — sem servidor nem terceiros."
+        hasV4 ->
+            "O roteador de casa abre o caminho: ${remote.publicUrl ?: "endereço público pronto"}. Funciona em 4G, no trabalho, em qualquer rede."
+        hasV6 ->
+            "Acesso de fora direto por IPv6, sem servidor nem terceiros. Funciona em 4G ou em outra rede com IPv6."
+        remote.status == "searching" ->
+            "Procurando o roteador para abrir o acesso de fora…"
         else -> remote.reason?.let { "Sem acesso de fora: $it" } ?: "Sem acesso de fora por enquanto."
     }
     Text(
