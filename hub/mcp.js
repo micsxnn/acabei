@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const VERSION = '1.1.0';
+const VERSION = '1.3.0';
 const agentName = process.env.ACABEI_AGENT || 'mcp';
 
 function config() {
@@ -28,7 +28,7 @@ function config() {
   return { base: String(base).replace(/\/$/, ''), token };
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, timeoutMs = 8000) {
   const cfg = config();
   if (!cfg.token) throw new Error('config do Acabei não encontrada em ~/.config/acabei');
   const headers = { authorization: `Bearer ${cfg.token}`, ...(options.headers || {}) };
@@ -36,7 +36,7 @@ async function api(path, options = {}) {
   const response = await fetch(`${cfg.base}${path}`, {
     ...options,
     headers,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeoutMs),
   }).catch(() => {
     throw new Error(`hub do Acabei não respondeu em ${cfg.base}`);
   });
@@ -59,6 +59,8 @@ const server = new McpServer(
     instructions:
       'Você tem uma caixa de entrada do Acabei. Antes de cada passo relevante e antes de finalizar, chame acabei_inbox. ' +
       'Se houver mensagem do usuário, ajuste a tarefa e responda com acabei_reply usando o id recebido. ' +
+      'Quando precisar de uma decisão do dono para continuar, chame acabei_ask e espere a resposta; ' +
+      'se ela expirar, siga pelo caminho seguro e avise o que decidiu. ' +
       'Nunca invente uma resposta: se não houver mensagem, não responda nada.',
   },
 );
@@ -121,6 +123,53 @@ server.tool(
       content: [{
         type: 'text',
         text: `Resposta entregue ao app (${result.message.id}).`,
+      }],
+    };
+  },
+);
+
+server.tool(
+  'acabei_ask',
+  'Pergunta ao dono pelo app Acabei e espera a resposta (um toque na notificação ou texto livre). Use quando precisar de uma decisão para continuar.',
+  {
+    question: z.string().min(1).max(500).describe('pergunta curta e objetiva'),
+    options: z.array(z.string().min(1).max(40)).max(2).optional().describe('até 2 opções que viram botões na notificação'),
+    timeoutSeconds: z.number().int().min(1).max(3600).optional().describe('quanto esperar pela resposta (padrão 900)'),
+    project: z.string().max(200).optional().describe('nome do projeto'),
+  },
+  async ({ question, options, timeoutSeconds, project }) => {
+    const timeoutSec = timeoutSeconds || 900;
+    const created = await api('/api/questions', {
+      method: 'POST',
+      body: JSON.stringify({
+        text: question,
+        options: options || [],
+        timeoutSec,
+        project: project || '',
+        source: agentName,
+      }),
+    });
+    const id = created.question.id;
+    let current = created.question;
+    const deadline = Date.now() + timeoutSec * 1000 + 5000;
+    while (current.status === 'pending' && Date.now() < deadline) {
+      const waited = await api(
+        `/api/questions/${encodeURIComponent(id)}/wait?timeout=25`,
+        {},
+        35000,
+      );
+      current = waited.question;
+    }
+    if (current.status === 'answered') {
+      return {
+        content: [{ type: 'text', text: `Resposta do dono: ${current.answer?.text || ''}` }],
+      };
+    }
+    const reason = current.status === 'expired' ? 'a pergunta expirou' : 'tempo esgotado';
+    return {
+      content: [{
+        type: 'text',
+        text: `Sem resposta do dono (${reason}). Siga pelo caminho seguro e avise o que decidiu.`,
       }],
     };
   },

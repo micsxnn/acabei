@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const VERSION = '1.1.0';
+const VERSION = '1.3.0';
 const AGENT = 'opencode';
 
 function hub() {
@@ -27,7 +27,7 @@ function hub() {
   return { base: String(base).replace(/\/$/, ''), token };
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, timeoutMs = 8000) {
   const cfg = hub();
   if (!cfg.token) throw new Error('config do Acabei não encontrada');
   const headers = { authorization: `Bearer ${cfg.token}`, ...(options.headers || {}) };
@@ -35,7 +35,7 @@ async function api(path, options = {}) {
   const response = await fetch(`${cfg.base}${path}`, {
     ...options,
     headers,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeoutMs),
   }).catch(() => {
     throw new Error(`hub não respondeu em ${cfg.base}`);
   });
@@ -99,6 +99,59 @@ export default {
               body: JSON.stringify({ text }),
             });
             return { content: `Resposta entregue ao app (${result.message.id}).` };
+          },
+        });
+        editor.add({
+          name: 'acabei_ask',
+          description:
+            'Pergunta ao dono pelo app Acabei e espera a resposta (um toque na notificação ou texto livre). Use quando precisar de uma decisão para continuar.',
+          input: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              options: { type: 'array', items: { type: 'string' }, maxItems: 2 },
+              timeoutSeconds: { type: 'number' },
+              project: { type: 'string' },
+            },
+            required: ['question'],
+            additionalProperties: false,
+          },
+          options: { codemode: true },
+          execute: async (input) => {
+            const questionText = String(input?.question || '').trim();
+            if (!questionText) return { content: 'a pergunta é obrigatória' };
+            const options = Array.isArray(input?.options)
+              ? input.options.map((o) => String(o)).filter((o) => o.trim()).slice(0, 2)
+              : [];
+            const timeoutSec = Math.max(1, Math.min(Number(input?.timeoutSeconds) || 900, 3600));
+            const created = await api('/api/questions', {
+              method: 'POST',
+              body: JSON.stringify({
+                text: questionText,
+                options,
+                timeoutSec,
+                project: input?.project || project || '',
+                source: AGENT,
+              }),
+            });
+            const id = created.question.id;
+            let current = created.question;
+            const deadline = Date.now() + timeoutSec * 1000 + 5000;
+            while (current.status === 'pending' && Date.now() < deadline) {
+              const waited = await api(
+                `/api/questions/${encodeURIComponent(id)}/wait?timeout=25`,
+                {},
+                35000,
+              );
+              current = waited.question;
+            }
+            if (current.status === 'answered') {
+              return { content: `Resposta do dono: ${current.answer?.text || ''}` };
+            }
+            const reason = current.status === 'expired' ? 'a pergunta expirou' : 'tempo esgotado';
+            return {
+              content: `Sem resposta do dono (${reason}). Siga pelo caminho seguro e avise o que decidiu.`,
+            };
           },
         });
       });

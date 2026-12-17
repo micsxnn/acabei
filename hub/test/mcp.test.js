@@ -16,11 +16,12 @@ test('MCP inbox claims, delivers and replies', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'acabei-mcp-'));
   const eventStore = new EventStore(join(dir, 'events.json'), 100);
   const messageStore = new MessageStore(join(dir, 'messages.json'), 100);
+  const questionStore = new QuestionStore(join(dir, 'questions.json'), 100);
   const hub = createHub({
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store: eventStore,
     messageStore,
-    questionStore: new QuestionStore(join(dir, 'questions.json'), 100),
+    questionStore,
     notify: async () => {},
     publicDir: join(process.cwd(), 'public'),
   });
@@ -54,6 +55,74 @@ test('MCP inbox claims, delivers and replies', async () => {
     const stored = messageStore.find(message.id);
     assert.equal(stored.status, 'replied');
     assert.equal(stored.reply.text, 'vou priorizar');
+  } finally {
+    await client.close().catch(() => {});
+    await hub.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('MCP acabei_ask waits for an answer and reports timeouts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acabei-mcp-ask-'));
+  const questionStore = new QuestionStore(join(dir, 'questions.json'), 100);
+  const hub = createHub({
+    config: { token: TOKEN, port: 0, notify: false, version: 'test' },
+    store: new EventStore(join(dir, 'events.json'), 100),
+    messageStore: new MessageStore(join(dir, 'messages.json'), 100),
+    questionStore,
+    notify: async () => {},
+    publicDir: join(process.cwd(), 'public'),
+  });
+  await new Promise((resolve) => hub.server.listen(0, '127.0.0.1', resolve));
+  const { port } = hub.server.address();
+  const base = `http://127.0.0.1:${port}`;
+  writeFileSync(
+    join(dir, 'client.json'),
+    JSON.stringify({ url: base, token: TOKEN }),
+  );
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['mcp.js'],
+    env: { ...process.env, ACABEI_HOME: dir },
+    stderr: 'pipe',
+  });
+  const client = new Client({ name: 'acabei-test', version: '1.0.0' });
+  const auth = { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+  try {
+    await client.connect(transport);
+    const asking = client.callTool({
+      name: 'acabei_ask',
+      arguments: {
+        question: 'Qual caminho?',
+        options: ['A', 'B'],
+        timeoutSeconds: 30,
+        project: 'acabei',
+      },
+    });
+    let pending = null;
+    for (let i = 0; i < 80 && !pending; i += 1) {
+      const list = await (await fetch(`${base}/api/questions`, { headers: auth })).json();
+      pending = list.questions.find((q) => q.status === 'pending') || null;
+      if (!pending) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(pending, 'a pergunta não chegou ao hub');
+    assert.equal(pending.text, 'Qual caminho?');
+    assert.equal(pending.source, 'mcp');
+    assert.equal(pending.project, 'acabei');
+    await fetch(`${base}/api/questions/${pending.id}/answer`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ optionIndex: 1, via: 'test' }),
+    });
+    const answer = await asking;
+    assert.match(answer.content?.[0]?.text || '', /Resposta do dono: B/);
+
+    const timedOut = await client.callTool({
+      name: 'acabei_ask',
+      arguments: { question: 'Ninguém responde?', timeoutSeconds: 1 },
+    });
+    assert.match(timedOut.content?.[0]?.text || '', /Sem resposta do dono/);
   } finally {
     await client.close().catch(() => {});
     await hub.close();
