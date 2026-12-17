@@ -53,6 +53,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -90,6 +91,9 @@ import com.micaelsan.acabei.data.AgentPresence
 import com.micaelsan.acabei.data.ChatMessage
 import com.micaelsan.acabei.data.ChatQuote
 import com.micaelsan.acabei.data.MessageStatus
+import com.micaelsan.acabei.data.Question
+import com.micaelsan.acabei.data.QuestionAnswer
+import com.micaelsan.acabei.data.QuestionMerge
 import com.micaelsan.acabei.ui.clockTime
 import com.micaelsan.acabei.notifications.NotificationHelper
 import com.micaelsan.acabei.ui.components.Reveal
@@ -105,8 +109,11 @@ fun ConversationScreen(
     onBack: () -> Unit,
 ) {
     val messages by repository.messages.collectAsStateWithLifecycle()
+    val questions by repository.questions.collectAsStateWithLifecycle()
     val agent by repository.agent.collectAsStateWithLifecycle()
     val supported by repository.chatSupported.collectAsStateWithLifecycle()
+    val pendingQuestion = remember(questions) { QuestionMerge.pending(questions).firstOrNull() }
+    val thread = remember(messages, questions) { buildThread(messages, questions) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -116,11 +123,18 @@ fun ConversationScreen(
     var showClearDialog by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(messages) {
+    LaunchedEffect(messages, questions) {
         repository.markChatSeen()
-        if (messages.isNotEmpty()) {
+        if (thread.isNotEmpty()) {
             delay(50)
-            listState.animateScrollToItem(messages.lastIndex)
+            listState.animateScrollToItem(thread.lastIndex)
+        }
+    }
+
+    fun answerOption(question: Question, index: Int) {
+        scope.launch {
+            runCatching { repository.answerQuestion(question.id, optionIndex = index, via = "app") }
+                .onFailure { snackbar.showSnackbar("Não consegui responder. O hub está no ar?") }
         }
     }
 
@@ -128,10 +142,25 @@ fun ConversationScreen(
         val clean = text.trim()
         if (clean.isEmpty()) return
         text = ""
+        val pending = pendingQuestion
         scope.launch {
-            runCatching { repository.sendMessage(clean, quote) }
-                .onSuccess { quote = null }
-                .onFailure { snackbar.showSnackbar("Não consegui enviar. O hub está no ar?") }
+            runCatching {
+                if (pending != null) {
+                    repository.answerQuestion(pending.id, text = clean, via = "app")
+                } else {
+                    repository.sendMessage(clean, quote)
+                }
+            }
+                .onSuccess { if (pending == null) quote = null }
+                .onFailure {
+                    snackbar.showSnackbar(
+                        if (pending != null) {
+                            "Não consegui responder. O hub está no ar?"
+                        } else {
+                            "Não consegui enviar. O hub está no ar?"
+                        },
+                    )
+                }
         }
     }
 
@@ -161,7 +190,7 @@ fun ConversationScreen(
                     AgentPill(agent)
                     IconButton(
                         onClick = { showClearDialog = true },
-                        enabled = messages.isNotEmpty(),
+                        enabled = messages.isNotEmpty() || questions.any { it.status != "pending" },
                     ) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = "Limpar conversa")
                     }
@@ -183,7 +212,49 @@ fun ConversationScreen(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     AnimatedVisibility(
-                        visible = quote != null,
+                        visible = pendingQuestion != null,
+                        enter = fadeIn(tween(160)),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        pendingQuestion?.let { question ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Reply,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "Respondendo à pergunta do agente",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                        Text(
+                                            question.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = quote != null && pendingQuestion == null,
                         enter = fadeIn(tween(160)),
                         exit = fadeOut(tween(120)),
                     ) {
@@ -237,7 +308,11 @@ fun ConversationScreen(
                         onValueChange = { text = it.take(2000) },
                         placeholder = {
                             Text(
-                                if (supported) "Mensagem para o agente…" else "Atualize o hub para conversar",
+                                when {
+                                    !supported -> "Atualize o hub para conversar"
+                                    pendingQuestion != null -> "Responder ao agente…"
+                                    else -> "Mensagem para o agente…"
+                                },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
@@ -310,7 +385,7 @@ fun ConversationScreen(
             return@Scaffold
         }
 
-        if (messages.isEmpty()) {
+        if (messages.isEmpty() && questions.isEmpty()) {
             Column(
                 modifier = Modifier
                     .padding(padding)
@@ -363,11 +438,11 @@ fun ConversationScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             itemsIndexed(
-                items = messages,
-                key = { _, message -> message.clientId ?: message.id },
-            ) { index, message ->
-                val previousDay = messages.getOrNull(index - 1)?.let { dayLabel(it.createdAt) }
-                val day = dayLabel(message.createdAt)
+                items = thread,
+                key = { _, item -> item.key },
+            ) { index, item ->
+                val previousDay = thread.getOrNull(index - 1)?.let { dayLabel(it.createdAt) }
+                val day = dayLabel(item.createdAt)
                 if (day != previousDay) {
                     Text(
                         text = day.uppercase(),
@@ -379,25 +454,39 @@ fun ConversationScreen(
                         textAlign = TextAlign.Center,
                     )
                 }
-                Column(Modifier.animateContentSize()) {
-                    MessageBubble(
-                        message = message,
-                        onRetry = {
-                            scope.launch {
-                                runCatching { repository.retryMessage(message) }
-                                    .onFailure { snackbar.showSnackbar("Ainda não consegui enviar.") }
-                            }
-                        },
-                    )
-                    message.reply?.let { reply ->
-                        SwipeToReply(
-                            onReply = {
-                                quote = ChatQuote(id = message.id, text = reply.text.take(300))
-                                focusRequester.requestFocus()
+                val message = item.message
+                val question = item.question
+                val answer = item.answer
+                when {
+                    message != null -> Column(Modifier.animateContentSize()) {
+                        MessageBubble(
+                            message = message,
+                            onRetry = {
+                                scope.launch {
+                                    runCatching { repository.retryMessage(message) }
+                                        .onFailure { snackbar.showSnackbar("Ainda não consegui enviar.") }
+                                }
                             },
-                        ) {
-                            AgentBubble(text = reply.text, time = reply.createdAt)
+                        )
+                        message.reply?.let { reply ->
+                            SwipeToReply(
+                                onReply = {
+                                    quote = ChatQuote(id = message.id, text = reply.text.take(300))
+                                    focusRequester.requestFocus()
+                                },
+                            ) {
+                                AgentBubble(text = reply.text, time = reply.createdAt)
+                            }
                         }
+                    }
+                    question != null && answer == null -> Column(Modifier.animateContentSize()) {
+                        QuestionBubble(
+                            question = question,
+                            onOption = { optionIndex -> answerOption(question, optionIndex) },
+                        )
+                    }
+                    question != null && answer != null -> Column(Modifier.animateContentSize()) {
+                        QuestionAnswerBubble(question = question, answer = answer)
                     }
                 }
             }
@@ -408,7 +497,7 @@ fun ConversationScreen(
             AlertDialog(
                 onDismissRequest = { showClearDialog = false },
                 title = { Text("Limpar conversa?") },
-                text = { Text("Apaga o histórico da conversa no app e no hub. Os avisos do mural não são afetados.") },
+                text = { Text("Apaga o histórico da conversa e as perguntas já respondidas no app e no hub. Perguntas pendentes e avisos do mural não são afetados.") },
                 confirmButton = {
                     TextButton(
                         onClick = {
@@ -675,6 +764,139 @@ private fun AgentBubble(text: String, time: String) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+            )
+        }
+    }
+}
+
+private data class ThreadItem(
+    val key: String,
+    val createdAt: String,
+    val message: ChatMessage? = null,
+    val question: Question? = null,
+    val answer: QuestionAnswer? = null,
+)
+
+private fun buildThread(messages: List<ChatMessage>, questions: List<Question>): List<ThreadItem> {
+    val items = mutableListOf<ThreadItem>()
+    for (message in messages) {
+        items.add(
+            ThreadItem(
+                key = "m:${message.clientId ?: message.id}",
+                createdAt = message.createdAt,
+                message = message,
+            ),
+        )
+    }
+    for (question in questions) {
+        items.add(
+            ThreadItem(
+                key = "q:${question.id}",
+                createdAt = question.createdAt,
+                question = question,
+            ),
+        )
+        val answer = question.answer
+        if (answer != null) {
+            items.add(
+                ThreadItem(
+                    key = "qa:${question.id}",
+                    createdAt = answer.createdAt.ifBlank { question.createdAt },
+                    question = question,
+                    answer = answer,
+                ),
+            )
+        }
+    }
+    return items.sortedBy { it.createdAt }
+}
+
+@Composable
+private fun QuestionBubble(question: Question, onOption: (Int) -> Unit) {
+    val pending = question.status == "pending"
+    val expired = question.status == "expired"
+    val label = when {
+        pending -> "pergunta do agente · aguardando"
+        expired -> "pergunta do agente · sem resposta"
+        else -> "pergunta do agente"
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Column(horizontalAlignment = Alignment.Start) {
+            Surface(
+                shape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (pending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.widthIn(max = 320.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                    Text(
+                        text = question.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    if (pending && question.options.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            question.options.take(2).forEachIndexed { optionIndex, option ->
+                                OutlinedButton(
+                                    onClick = { onOption(optionIndex) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = option,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                text = "$label · ${clockTime(question.createdAt)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuestionAnswerBubble(question: Question, answer: QuestionAnswer) {
+    val time = answer.createdAt.ifBlank { question.createdAt }
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Column(horizontalAlignment = Alignment.End) {
+            Surface(
+                shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.widthIn(max = 320.dp),
+            ) {
+                Text(
+                    text = answer.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+                )
+            }
+            Text(
+                text = "você · resposta à pergunta · ${clockTime(time)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, end = 4.dp),
             )
         }
     }
