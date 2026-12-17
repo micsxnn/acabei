@@ -44,6 +44,10 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".notifications.QuestionActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".service.AcabeiService"
             android:exported="false"

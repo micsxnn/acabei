@@ -29,7 +29,9 @@ class AcabeiService : Service() {
     private var observingConnection = false
     private var observingReplies = false
     private var observingUpdates = false
+    private var observingQuestions = false
     private val notified = LinkedHashSet<String>()
+    private val notifiedQuestions = LinkedHashSet<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -91,6 +93,32 @@ class AcabeiService : Service() {
                 while (isActive) {
                     runCatching { repository.checkForUpdate() }
                     delay(6 * 60 * 60 * 1000L)
+                }
+            }
+        }
+
+        if (!observingQuestions) {
+            observingQuestions = true
+            scope.launch {
+                repository.incomingQuestions.collect { question ->
+                    if (question.status != "pending") return@collect
+                    val settings = repository.settings.value ?: AcabeiSettings()
+                    if (notifiedQuestions.size > 100) {
+                        notifiedQuestions.remove(notifiedQuestions.first())
+                    }
+                    if (notifiedQuestions.add(question.id)) {
+                        NotificationHelper(this@AcabeiService).notifyQuestion(question, settings)
+                    }
+                }
+            }
+            scope.launch {
+                repository.questions.collect { questions ->
+                    questions
+                        .filter { it.status != "pending" && notifiedQuestions.contains(it.id) }
+                        .forEach { question ->
+                            notifiedQuestions.remove(question.id)
+                            NotificationHelper.cancelQuestion(this@AcabeiService, question.id)
+                        }
                 }
             }
         }

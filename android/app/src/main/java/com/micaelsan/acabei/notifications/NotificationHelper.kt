@@ -13,12 +13,14 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.micaelsan.acabei.MainActivity
 import com.micaelsan.acabei.R
 import com.micaelsan.acabei.data.AcabeiEvent
 import com.micaelsan.acabei.data.AcabeiSettings
 import com.micaelsan.acabei.data.ChatMessage
+import com.micaelsan.acabei.data.Question
 import com.micaelsan.acabei.data.UpdateInfo
 import com.micaelsan.acabei.data.EventKind
 import com.micaelsan.acabei.service.AcabeiService
@@ -123,6 +125,58 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
+    fun notifyQuestion(question: Question, settings: AcabeiSettings, errorMessage: String? = null) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val body = if (errorMessage != null) "$errorMessage\n\n${question.text}" else question.text
+        val builder = NotificationCompat.Builder(context, CHANNEL_QUESTIONS)
+            .setSmallIcon(R.drawable.ic_stat_acabei)
+            .setColor(ContextCompat.getColor(context, R.color.acabei_orange))
+            .setContentTitle(if (errorMessage != null) "Não consegui responder" else "O agente pergunta")
+            .setContentText(errorMessage ?: question.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(AcabeiIntents.chatPendingIntent(context))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(parseTime(question.createdAt))
+            .setShowWhen(true)
+            .setSilent(!settings.sound)
+        if (question.project.isNotBlank()) builder.setSubText(question.project)
+        if (question.status == "pending") {
+            val expiresAt = runCatching { Instant.parse(question.expiresAt).toEpochMilli() }.getOrDefault(0L)
+            val remaining = expiresAt - System.currentTimeMillis()
+            if (remaining > 0) builder.setTimeoutAfter(remaining)
+        }
+        question.options.take(2).forEachIndexed { index, label ->
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_stat_acabei,
+                    label,
+                    AcabeiIntents.questionOptionPendingIntent(context, question.id, index),
+                ).build(),
+            )
+        }
+        val remoteInput = RemoteInput.Builder(AcabeiIntents.KEY_QUESTION_REPLY)
+            .setLabel("Responder…")
+            .build()
+        builder.addAction(
+            NotificationCompat.Action.Builder(
+                R.drawable.ic_stat_acabei,
+                "Responder",
+                AcabeiIntents.questionReplyPendingIntent(context, question.id),
+            ).addRemoteInput(remoteInput).build(),
+        )
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify("question:${question.id}", QUESTION_NOTIFICATION_ID, builder.build())
+        }
+    }
+
     fun foregroundNotification(settings: AcabeiSettings?, connected: Boolean): Notification {
         val openApp = PendingIntent.getActivity(
             context,
@@ -164,10 +218,17 @@ class NotificationHelper(private val context: Context) {
         const val CHANNEL_ATTENTION = "attention_v2"
         const val CHANNEL_MESSAGES = "messages_v1"
         const val CHANNEL_UPDATES = "updates_v1"
+        const val CHANNEL_QUESTIONS = "questions_v1"
         const val CHANNEL_SERVICE = "service"
         private const val EVENT_NOTIFICATION_ID = 0
         private const val REPLY_NOTIFICATION_ID = 0
         private const val UPDATE_NOTIFICATION_ID = 0
+        private const val QUESTION_NOTIFICATION_ID = 0
+
+        fun cancelQuestion(context: Context, questionId: String) {
+            NotificationManagerCompat.from(context)
+                .cancel("question:$questionId", QUESTION_NOTIFICATION_ID)
+        }
 
         fun cancelReplies(context: Context, messages: List<ChatMessage>) {
             val manager = NotificationManagerCompat.from(context)
@@ -233,6 +294,18 @@ class NotificationHelper(private val context: Context) {
                 setSound(sound(R.raw.acabei_done), audio)
             }
 
+            val questions = NotificationChannel(
+                CHANNEL_QUESTIONS,
+                context.getString(R.string.channel_questions),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.channel_questions_desc)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120, 80, 180)
+                setShowBadge(true)
+                setSound(sound(R.raw.acabei_attention), audio)
+            }
+
             val service = NotificationChannel(
                 CHANNEL_SERVICE,
                 context.getString(R.string.channel_service),
@@ -243,7 +316,7 @@ class NotificationHelper(private val context: Context) {
                 setSound(null, null)
             }
 
-            manager.createNotificationChannels(listOf(done, attention, messages, updates, service))
+            manager.createNotificationChannels(listOf(done, attention, messages, updates, questions, service))
             // canais antigos sem o chime personalizado
             manager.deleteNotificationChannel("done")
             manager.deleteNotificationChannel("attention")
