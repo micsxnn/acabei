@@ -294,6 +294,17 @@ object EventJson {
     }
 }
 
+class HubHttpException(val status: Int, message: String) : java.io.IOException(message)
+
+object QuestionFailure {
+    // 409 (expirou) e 404 (não existe mais) não são falha de conexão:
+    // a notificação deve sumir, não pedir para tentar de novo.
+    fun terminalStatus(error: Throwable): String? = when {
+        error is HubHttpException && (error.status == 409 || error.status == 404) -> "expired"
+        else -> null
+    }
+}
+
 object QuestionMerge {
     private const val HISTORY_LIMIT = 50
 
@@ -303,18 +314,36 @@ object QuestionMerge {
         limit: Int = HISTORY_LIMIT,
     ): List<Question> {
         val localById = current.associateBy { it.id }
-        return incoming
-            .map { remote ->
-                val local = localById[remote.id]
-                if (local != null && local.status != "pending" && remote.status == "pending") {
-                    local
-                } else {
-                    remote
-                }
+        val merged = LinkedHashMap<String, Question>()
+        for (remote in incoming) {
+            val local = localById[remote.id]
+            merged[remote.id] = if (local != null && local.status != "pending" && remote.status == "pending") {
+                local
+            } else {
+                remote
             }
+        }
+        // snapshot antigo pode não ter a pergunta que acabou de chegar por WS:
+        // pendente local que sumiu do incoming continua valendo até resposta/expiração
+        for (local in current) {
+            if (local.status == "pending" && !merged.containsKey(local.id)) {
+                merged[local.id] = local
+            }
+        }
+        return merged.values
             .distinctBy { it.id }
             .sortedBy { it.createdAt }
             .takeLast(limit)
+    }
+
+    // só notifica o que continua pendente depois do merge: evento/snapshot
+    // atrasado não pode ressuscitar notificação de pergunta já respondida
+    fun pendingToNotify(merged: List<Question>, incoming: List<Question>): List<Question> {
+        val mergedById = merged.associateBy { it.id }
+        return incoming
+            .mapNotNull { mergedById[it.id] }
+            .filter { it.status == "pending" }
+            .distinctBy { it.id }
     }
 
     fun pending(questions: List<Question>): List<Question> =

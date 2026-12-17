@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.app.RemoteInput
 import com.micaelsan.acabei.AcabeiApp
 import com.micaelsan.acabei.data.AcabeiSettings
+import com.micaelsan.acabei.data.QuestionFailure
 import com.micaelsan.acabei.util.AcabeiIntents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,14 +52,20 @@ class QuestionActionReceiver : BroadcastReceiver() {
                     )
                     NotificationHelper.cancelQuestion(appContext, questionId)
                 } catch (error: Exception) {
-                    val question = repository.questions.value.firstOrNull { it.id == questionId }
-                    if (question != null) {
-                        val settings = repository.settings.value ?: AcabeiSettings()
-                        NotificationHelper(appContext).notifyQuestion(
-                            question = question,
-                            settings = settings,
-                            errorMessage = "Não consegui enviar. Verifique a conexão e tente de novo.",
-                        )
+                    val terminal = QuestionFailure.terminalStatus(error)
+                    if (terminal != null) {
+                        repository.markQuestionTerminal(questionId, terminal)
+                        NotificationHelper.cancelQuestion(appContext, questionId)
+                    } else {
+                        val question = repository.questions.value.firstOrNull { it.id == questionId }
+                        if (question != null) {
+                            val settings = repository.settings.value ?: AcabeiSettings()
+                            NotificationHelper(appContext).notifyQuestion(
+                                question = question,
+                                settings = settings,
+                                errorMessage = "Não consegui enviar. Verifique a conexão e tente de novo.",
+                            )
+                        }
                     }
                 }
             } finally {

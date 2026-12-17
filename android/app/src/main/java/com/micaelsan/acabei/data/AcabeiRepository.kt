@@ -447,15 +447,16 @@ class AcabeiRepository(context: Context) {
     }
 
     private fun applyQuestions(incoming: List<Question>) {
-        _questions.value = QuestionMerge.merge(_questions.value, incoming)
-        for (question in incoming) {
-            // o serviço deduplica; repetir pendentes aqui garante que um
-            // processo novo poste a notificação ao receber o snapshot
-            if (question.status == "pending") _incomingQuestions.tryEmit(question)
+        val merged = QuestionMerge.merge(_questions.value, incoming)
+        _questions.value = merged
+        // o serviço deduplica; só emite o que continua pendente depois do
+        // merge (snapshot atrasado não ressuscita pergunta já respondida)
+        for (question in QuestionMerge.pendingToNotify(merged, incoming)) {
+            _incomingQuestions.tryEmit(question)
         }
     }
 
-    private fun upsertQuestion(question: Question) {
+    private fun upsertQuestion(question: Question): Question {
         val existing = _questions.value.firstOrNull { it.id == question.id }
         val chosen = if (
             existing != null && existing.status != "pending" && question.status == "pending"
@@ -467,6 +468,15 @@ class AcabeiRepository(context: Context) {
         _questions.value = (_questions.value.filterNot { it.id == question.id } + chosen)
             .sortedBy { it.createdAt }
             .takeLast(50)
+        return chosen
+    }
+
+    // resposta recusada porque a pergunta expirou/sumiu no hub: encerra local
+    fun markQuestionTerminal(questionId: String, status: String = "expired") {
+        val current = _questions.value.firstOrNull { it.id == questionId } ?: return
+        if (current.status == "pending") {
+            upsertQuestion(current.copy(status = status, answer = null))
+        }
     }
 
     private fun upsertMessage(message: ChatMessage) {
@@ -565,8 +575,8 @@ class AcabeiRepository(context: Context) {
             }
             "question" -> {
                 val question = message.question ?: return
-                upsertQuestion(question)
-                if (question.status == "pending") _incomingQuestions.tryEmit(question)
+                val current = upsertQuestion(question)
+                if (current.status == "pending") _incomingQuestions.tryEmit(current)
             }
             "question-answered", "question-expired" ->
                 message.question?.let { upsertQuestion(it) }

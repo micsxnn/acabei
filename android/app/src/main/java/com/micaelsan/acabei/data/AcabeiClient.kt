@@ -185,7 +185,7 @@ class AcabeiClient(
     }
 
     private fun Response.requireSuccess() {
-        if (!isSuccessful) throw IOException("hub respondeu ${code}")
+        if (!isSuccessful) throw HubHttpException(code, "hub respondeu $code")
     }
 
     private fun Response.requireBody(): String {

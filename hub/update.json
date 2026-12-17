@@ -1,11 +1,12 @@
 {
-  "version": "1.3.0",
-  "versionCode": 15,
-  "publishedAt": "2026-12-17T02:25:36.000Z",
+  "version": "1.3.1",
+  "versionCode": 16,
+  "publishedAt": "2026-12-17T02:41:43.000Z",
   "notes": [
     "O agente agora pode perguntar e esperar: responda em um toque na notificação (até 2 opções) ou digitando direto nela, sem abrir o app — e ele continua sozinho",
     "Sem resposta até o prazo, a pergunta expira e o agente segue pelo caminho seguro",
     "A pergunta e a resposta aparecem na tela Conversa; o campo de mensagem responde à pergunta pendente",
-    "Novo no CLI (acabei ask), no MCP e no OpenCode (acabei_ask)"
+    "Novo no CLI (acabei ask), no MCP e no OpenCode (acabei_ask)",
+    "Correções: pergunta já respondida não reaparece por snapshot atrasado; pergunta expirada some da notificação em vez de mostrar erro de conexão; pendentes anteriores ao serviço também notificam"
   ]
 }

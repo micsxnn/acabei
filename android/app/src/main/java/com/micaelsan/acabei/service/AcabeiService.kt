@@ -113,12 +113,21 @@ class AcabeiService : Service() {
             }
             scope.launch {
                 repository.questions.collect { questions ->
-                    questions
-                        .filter { it.status != "pending" && notifiedQuestions.contains(it.id) }
-                        .forEach { question ->
-                            notifiedQuestions.remove(question.id)
+                    val settings = repository.settings.value ?: AcabeiSettings()
+                    for (question in questions) {
+                        if (question.status == "pending") {
+                            // catch-up: pergunta que já estava no estado antes
+                            // do serviço começar a coletar também vira notificação
+                            if (notifiedQuestions.size > 100) {
+                                notifiedQuestions.remove(notifiedQuestions.first())
+                            }
+                            if (notifiedQuestions.add(question.id)) {
+                                NotificationHelper(this@AcabeiService).notifyQuestion(question, settings)
+                            }
+                        } else if (notifiedQuestions.remove(question.id)) {
                             NotificationHelper.cancelQuestion(this@AcabeiService, question.id)
                         }
+                    }
                 }
             }
         }
