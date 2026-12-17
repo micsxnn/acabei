@@ -17,6 +17,9 @@ Uso:
   acabei messages                    # histórico da conversa
   acabei clear-chat                  # apaga a conversa
   acabei say "texto"                 # manda uma mensagem ao agente
+  acabei ask "pergunta?" [--options "A,B"] [--timeout 15m]
+                                     # pergunta ao dono e espera a resposta (exit 2 se expirar)
+  acabei questions [--json]          # últimas perguntas e respostas
 
 Flags:
   --attention        aviso que interrompe (heads-up + vibração)
@@ -24,7 +27,9 @@ Flags:
   --project <nome>   projeto relacionado
   --source <nome>    de onde veio (opencode, cursor, script…)
   --agent <nome>     identifica o agente no inbox (padrão: cli)
-  --json             saída JSON no inbox/listen
+  --options <lista>  até 2 opções separadas por vírgula (botões na notificação)
+  --timeout <tempo>  prazo do ask: 90s, 15m, 1h ou segundos (padrão: 15m)
+  --json             saída JSON no inbox/listen/ask/questions
   --url <url>        sobrescreve o hub (padrão: client.json)
   --token <token>    sobrescreve o token
   -h, --help         esta ajuda
@@ -51,7 +56,7 @@ function parse(argv) {
     else if (arg === '--done') flags.kind = 'done';
     else if (arg === '--json') flags.json = true;
     else if (arg === '-h' || arg === '--help') flags.help = true;
-    else if (arg === '--url' || arg === '--token' || arg === '--title' || arg === '--project' || arg === '--source' || arg === '--agent') {
+    else if (arg === '--url' || arg === '--token' || arg === '--title' || arg === '--project' || arg === '--source' || arg === '--agent' || arg === '--options' || arg === '--timeout') {
       const value = argv[i + 1];
       if (value === undefined) throw new Error(`${arg} precisa de um valor`);
       flags[arg.slice(2)] = value;
@@ -75,14 +80,14 @@ if (flags.help) {
 const base = (flags.url || client.url || 'http://127.0.0.1:4747').replace(/\/$/, '');
 const token = flags.token || client.token || '';
 
-async function call(path, options = {}, withAuth = true) {
+async function call(path, options = {}, withAuth = true, timeoutMs = 12000) {
   const headers = { ...(options.headers || {}) };
   if (withAuth && token) headers.authorization = `Bearer ${token}`;
   if (options.body) headers['content-type'] = 'application/json';
   const response = await fetch(`${base}${path}`, {
     ...options,
     headers,
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeoutMs),
   }).catch(() => {
     throw new Error(`não achei o hub em ${base}. Ele está rodando?`);
   });
@@ -110,6 +115,18 @@ async function send(message, { title, kind = 'done' } = {}) {
 }
 
 const agentName = flags.agent || 'cli';
+
+function parseDuration(raw) {
+  const match = /^(\d+)([smh]?)$/i.exec(String(raw).trim());
+  if (!match) throw new Error(`--timeout inválido: ${raw} (use 90s, 15m, 1h)`);
+  const value = Number(match[1]);
+  const unit = (match[2] || 's').toLowerCase();
+  const seconds = unit === 'm' ? value * 60 : unit === 'h' ? value * 3600 : value;
+  if (seconds < 1 || seconds > 3600) {
+    throw new Error('--timeout precisa ficar entre 1s e 1h');
+  }
+  return seconds;
+}
 
 async function claimOne() {
   const result = await call('/api/messages/claim', {
@@ -203,6 +220,70 @@ try {
   } else if (command === 'clear-chat') {
     const result = await call('/api/messages', { method: 'DELETE' });
     console.log(`✓ conversa apagada (${result.changed} mensagens)`);
+  } else if (command === 'ask') {
+    const questionText = positional.slice(1).join(' ').trim();
+    if (!questionText) throw new Error('uso: acabei ask "pergunta" [--options "A,B"] [--timeout 15m]');
+    const timeoutSec = flags.timeout ? parseDuration(flags.timeout) : 900;
+    let options = [];
+    if (flags.options !== undefined) {
+      options = flags.options.split(',').map((o) => o.trim()).filter(Boolean);
+      if (!options.length) throw new Error('--options precisa de pelo menos uma opção');
+      if (options.length > 2) throw new Error('--options aceita no máximo 2 opções');
+    }
+    const created = await call('/api/questions', {
+      method: 'POST',
+      body: JSON.stringify({
+        text: questionText,
+        options,
+        timeoutSec,
+        project: flags.project || '',
+        source: flags.source || 'cli',
+      }),
+    });
+    const id = created.question.id;
+    const deadline = Date.now() + timeoutSec * 1000 + 10000;
+    let question = created.question;
+    while (question.status === 'pending' && Date.now() < deadline) {
+      const waited = await call(
+        `/api/questions/${encodeURIComponent(id)}/wait?timeout=25`,
+        {},
+        true,
+        35000,
+      );
+      question = waited.question;
+    }
+    if (question.status === 'answered') {
+      console.log(flags.json ? JSON.stringify(question, null, 2) : (question.answer?.text || ''));
+      process.exit(0);
+    }
+    if (flags.json) {
+      console.log(JSON.stringify(question, null, 2));
+    } else if (question.status === 'expired') {
+      console.error('✗ sem resposta (a pergunta expirou)');
+    } else {
+      console.error('✗ sem resposta (tempo esgotado)');
+    }
+    process.exit(2);
+  } else if (command === 'questions') {
+    const result = await call('/api/questions?limit=20');
+    const questions = result.questions || [];
+    if (flags.json) {
+      console.log(JSON.stringify({ questions }, null, 2));
+    } else if (!questions.length) {
+      console.log('nenhuma pergunta');
+    } else {
+      for (const question of questions) {
+        const statusLabel = question.status === 'answered'
+          ? 'respondida'
+          : question.status === 'expired' ? 'expirada' : 'pendente';
+        console.log(`id: ${question.id}`);
+        console.log(`status: ${statusLabel}`);
+        console.log(question.text);
+        if (question.options?.length) console.log(`opções: ${question.options.join(' | ')}`);
+        if (question.answer) console.log(`resposta: ${question.answer.text}`);
+        console.log('---');
+      }
+    }
   } else if (command === 'messages') {
     const result = await call('/api/messages?limit=100');
     printMessages(result.messages || []);

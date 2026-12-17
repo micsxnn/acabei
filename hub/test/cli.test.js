@@ -17,18 +17,19 @@ async function withHub(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'acabei-cli-'));
   const store = new EventStore(join(dir, 'events.json'), 500);
   const messageStore = new MessageStore(join(dir, 'messages.json'), 200);
+  const questionStore = new QuestionStore(join(dir, 'questions.json'), 100);
   const hub = createHub({
     config: { token: TOKEN, port: 0, notify: false, version: 'test' },
     store,
     messageStore,
-    questionStore: new QuestionStore(join(dir, 'questions.json'), 100),
+    questionStore,
     notify: async () => {},
     publicDir: join(process.cwd(), 'public'),
   });
   await new Promise((resolve) => hub.server.listen(0, '127.0.0.1', resolve));
   const { port } = hub.server.address();
   try {
-    await fn({ base: `http://127.0.0.1:${port}`, store });
+    await fn({ base: `http://127.0.0.1:${port}`, store, questionStore });
   } finally {
     await hub.close();
     rmSync(dir, { recursive: true, force: true });
@@ -65,5 +66,73 @@ test('cli status reads health', async () => {
       'bin/acabei', '--url', base, 'status',
     ]);
     assert.match(stdout, /no ar/i);
+  });
+});
+
+const askAuth = { Authorization: `Bearer ${TOKEN}` };
+
+async function waitForPendingQuestion(base) {
+  for (let i = 0; i < 80; i += 1) {
+    const list = await (await fetch(`${base}/api/questions`, { headers: askAuth })).json();
+    const pending = list.questions.find((q) => q.status === 'pending');
+    if (pending) return pending;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('nenhuma pergunta pendente apareceu');
+}
+
+test('cli ask waits for an answer and prints the chosen option', async () => {
+  await withHub(async ({ base, questionStore }) => {
+    const pending = run(process.execPath, [
+      'bin/acabei', '--url', base, '--token', TOKEN, 'ask',
+      'Apago a branch?', '--options', 'Pode apagar,Não mexe', '--timeout', '30s',
+    ]);
+    const question = await waitForPendingQuestion(base);
+    assert.equal(question.text, 'Apago a branch?');
+    assert.deepEqual(question.options, ['Pode apagar', 'Não mexe']);
+    const answer = await fetch(`${base}/api/questions/${question.id}/answer`, {
+      method: 'POST',
+      headers: { ...askAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ optionIndex: 0, via: 'test' }),
+    });
+    assert.equal(answer.status, 200);
+
+    const { stdout } = await pending;
+    assert.equal(stdout.trim(), 'Pode apagar');
+    assert.equal(questionStore.find(question.id).status, 'answered');
+  });
+});
+
+test('cli ask exits with code 2 when the question expires', async () => {
+  await withHub(async ({ base, questionStore }) => {
+    const failure = await run(process.execPath, [
+      'bin/acabei', '--url', base, '--token', TOKEN, 'ask',
+      'Vai responder?', '--timeout', '1s',
+    ]).then(() => null, (error) => error);
+    assert.ok(failure, 'o CLI deveria sair com erro');
+    assert.equal(failure.code, 2);
+    assert.match(failure.stderr, /sem resposta/i);
+    assert.equal(questionStore.list()[0].status, 'expired');
+  });
+});
+
+test('cli questions lists answered questions', async () => {
+  await withHub(async ({ base }) => {
+    const created = await fetch(`${base}/api/questions`, {
+      method: 'POST',
+      headers: { ...askAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Qual nome?', options: ['Ana', 'Bia'] }),
+    }).then((r) => r.json());
+    await fetch(`${base}/api/questions/${created.question.id}/answer`, {
+      method: 'POST',
+      headers: { ...askAuth, 'content-type': 'application/json' },
+      body: JSON.stringify({ optionIndex: 1 }),
+    });
+    const { stdout } = await run(process.execPath, [
+      'bin/acabei', '--url', base, '--token', TOKEN, 'questions',
+    ]);
+    assert.match(stdout, /Qual nome\?/);
+    assert.match(stdout, /respondida/);
+    assert.match(stdout, /Bia/);
   });
 });
